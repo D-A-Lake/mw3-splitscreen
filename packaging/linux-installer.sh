@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# MW3 split-screen for Linux (SteamOS, Steam Deck, Steam Machine and others): finds the game, installs the newest version of the mod
-# from GitHub or removes it. Run it in a terminal, or double-click it in Desktop Mode.   Options: --install, --uninstall, --zip FILE
+# MW3 split-screen for Linux (SteamOS, Steam Deck, Steam Machine and others): finds the game, installs the mod
+# from the zip lying beside this file or given with --zip, or from the releases of REPO, or removes it. Run it in a terminal, or double-click it in Desktop Mode.   Options: --install, --uninstall, --zip FILE
 # It changes nothing but the mod's own files in the game folder. The launch option in Steam is yours to set; the text for it is shown.
 set -u
-REPO=niclolxd/mw3-splitscreen
+REPO=              # where this version is released on GitHub (owner/name); empty: only from a zip
 APP=42680          # number of the game on Steam
 EXE=iw5sp.exe
 MOD=mw3ss
@@ -86,10 +86,12 @@ $TITLE > Properties > General > Launch Options"
   exit 0
 fi
 
-# ---- the newest version ----
+# ---- the mod ----
 tmp=$(mktemp -d) || fail "No room for temporary files."
 trap 'rm -rf "$tmp"' EXIT
+[ -n "$zip" ] || zip=$(ls -1 -- "$(cd "$(dirname "$0")" && pwd)"/mw3-splitscreen-*.zip 2>/dev/null | sort -V | tail -n 1)
 if [ -z "$zip" ]; then
+  [ -n "$REPO" ] || fail "Put the mod's zip (mw3-splitscreen-VERSION.zip) beside this file, or give it with --zip FILE."
   command -v curl >/dev/null || fail "curl is missing. Install it, or download the zip from github.com/$REPO/releases and use --zip FILE."
   curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=1" -o "$tmp/list" || fail "GitHub cannot be reached. Is there an internet connection?"
   url=$(grep -o "\"browser_download_url\": *\"https://github.com/$REPO/releases/download/[^\"]*\.zip\"" "$tmp/list" | head -n 1 | cut -d'"' -f4)
@@ -107,13 +109,9 @@ put() { cp -- "$1" "$game/$2.new" && mv -f -- "$game/$2.new" "$game/$2" || { rm 
 installed="$MOD.exe $MOD.dll"
 put "$tmp/mod/$MOD.exe" "$MOD.exe"
 put "$tmp/mod/$MOD.dll" "$MOD.dll"
-# IW-Pad (controller of player 1) comes with it; one that was there before the mod stays
-if [ ! -f "$game/iw-pad.dll" ] || grep -qs iw-pad.dll "$game/$LIST"; then
-  put "$tmp/mod/iw-pad.dll" iw-pad.dll
-  installed="$installed iw-pad.dll"
-fi
-put "$tmp/mod/third-party/IW-Pad.txt" "$MOD-iw-pad.txt"
-put "$tmp/mod/third-party/IW-Pad-LICENSE.txt" "$MOD-iw-pad-license.txt"
+# older versions brought IW-Pad for player 1's controller: gone if it came with the mod
+if grep -qs iw-pad.dll "$game/$LIST"; then rm -f -- "$game/iw-pad.dll"; fi
+rm -f -- "$game/$MOD-iw-pad.txt" "$game/$MOD-iw-pad-license.txt"
 [ -f "$tmp/mod/README.txt" ] && put "$tmp/mod/README.txt" "$MOD-readme.txt"
 printf '%s' "$installed" > "$game/$LIST"
 

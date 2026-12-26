@@ -2,6 +2,27 @@
 
 ## Not released yet
 
+- **Terminal and the other later Survival maps**: the game keeps them on a page of its own, where SPLIT SCREEN led nowhere. The lobby works there now, too
+- **The console's own windows** for two players on one screen are back: difficulty of player 1 and of player 2. They were
+  still in the game's files and nothing opened them. A on DIFFICULTY opens them, X for player 2; left and right still change the row in place.
+  (The one for the roles shows both players' names, which are the same here: A swaps the roles in the lobby instead)
+- **A difficulty for each player**, as on the console. Player 2 has the same as player 1 until they choose. The setting for the whole game is player 1's
+- **Player 1's controller is our own code**: IW-Pad is no longer needed, included or loaded. PlayStation controllers work for player 1 without Steam, too
+- **Both players turn and aim in the same way**: the stick's curve is the console's own, read from the game's files, where the PC version left it. Look speed 3
+  is the normal one for both now (player 2's old setting is carried over), and player 1's settings are kept in mw3ss.cfg
+- When the game is not the version the mod was made for, split screen is switched off and a window says so. Before, only the log did, and the mission could crash
+- Steam can turn a controller into a keyboard for this game and hide it from the mod. The lobby says so now, and what to choose in Steam
+- Gone with IW-Pad: its rows in the options, and its console style HUD when playing alone
+- A test program tries all hooks on a copy of the game in memory (`build-msvc.cmd check`); the mod can be built with Visual Studio 2022
+- On screens narrower than 16:9 the lobby's panel stands exactly below the picture of the map
+- Tried in the game (2560 x 1600, a wired Xbox 360 pad for player 1, made-up input for player 2): the menus with the pad alone, Terminal from the lobby into the
+  first wave, both windows for the difficulty and a mission with two different ones, about 105 pictures a second
+- Not tried in the game: two real controllers, a whole match, the PlayStation pad for player 1, vehicles and missiles with player 1's pad,
+  swapping the roles with A, the lobby's notice about Steam
+- Aiming with a real Xbox 360 pad as player 1 felt right to the one player who tried it, with the numbers as they are
+- Not checked against a video of the console: the turn speeds (260 and 90 degrees a second, 90 and 55 while aiming) and the numbers of the aim assist. They are
+  from memory of older console versions of this engine, not confirmed for this game. All stand together in `AimNumbers`; test builds change them while playing (`!aim yaw 260`)
+- The setup without windows and the Linux installer were tried on a made-up game folder on Windows only. Not tried: the windows of the setup, Linux itself, `tools/package.sh`
 - Buttons have the size they have on the consoles (taken from the fonts of MW2 on the PS3, the same engine). The round Xbox buttons are as large as the PlayStation ones
 - The corner with the ammo is laid out as in a video of the console: the D-pad on the right, always there, the ammo on a line to its left, the grenades below it
 - The arrow of the mouse is above our lobby, no longer below it; texts stand in the middle of the highlighted line

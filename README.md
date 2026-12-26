@@ -9,7 +9,7 @@ via Proton).
   also for the missions that need two players
 - two halves, one above the other, side by side or set off against each other as on the consoles (player 2 is drawn through the game's own
   picture-in-picture camera)
-- player 2 plays with a controller (move, look, fire, aim, stance, weapons, grenades, sprint, melee, use/revive)
+- both players play with a controller (move, look, fire, aim, stance, weapons, grenades, sprint, melee, use/revive)
 - player 2 HUD: the game's own minimap, crosshair and script messages; both players: weapon and ammo, grenades, equipment
 - button pictures as on the consoles (inside the mod; pictures of your own in `<game>\glyphs\xbox` or `<game>\glyphs\ps3` are used instead when they are there)
 - both players count as level 50 in split screen, without changing the saved rank
@@ -28,17 +28,18 @@ On Linux (SteamOS, Steam Deck, Steam Machine): `mw3-splitscreen-linux-installer.
 
 Download `mw3-splitscreen-setup` from the [latest release](https://github.com/niclolxd/mw3-splitscreen/releases) and run it: it finds the
 game through Steam, installs everything and makes a shortcut. Windows may warn that it does not know the program (it is
-not signed). There is also a zip to copy by hand. Both include [IW-Pad](https://github.com/GalvarinoDev/IW-Pad) (GPLv3, by
-GalvarinoDev) unmodified, for player 1's controller, with its licence and source link.
+not signed). There is also a zip to copy by hand. Nothing else is needed.
 
 ## How it works
 
-- `src/launcher.cpp` (`mw3ss.exe`): starts `iw5sp.exe` and loads `mw3ss.dll` (and `iw-pad.dll`).
+- `src/launcher.cpp` (`mw3ss.exe`): starts `iw5sp.exe` and loads `mw3ss.dll`.
 - `src/mw3ss.cpp` (`mw3ss.dll`): hooks the game. Player 2 is the second client of the game's own Spec Ops co-op
   mode, hosted locally with no network; its input is built from a controller each server frame.
 - `FEASIBILITY.md` and `reports/` hold the reverse-engineering notes for each milestone.
 - `src/setup.cpp`: the setup program.
 - Build: `sh build.sh` (llvm-mingw), with test commands: `sh build.sh test`. Package: `sh tools/package.sh VERSION`.
+  With Visual Studio 2022: `build-msvc.cmd`, and `build-msvc.cmd test`.
+- `tests/check.cpp`: tries all hooks on a copy of `iw5sp.exe` in memory, without starting the game (`build-msvc.cmd check`).
 
 This repository holds only original code, patches and notes. It contains no game files: you need your own copy
 of Modern Warfare 3 on Steam.
