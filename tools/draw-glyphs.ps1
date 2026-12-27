@@ -48,9 +48,23 @@ function Add-Cross($g, [int]$on) {
   $m = New-Object Drawing.Drawing2D.Matrix; $m.RotateAt(90 * $on, (New-Object Drawing.PointF 64, 64)); $arm.Transform($m)
   Add-Shape $g $arm $lit 5
 }
-function Add-Stick($g, $s) {
-  $pen = New-Object Drawing.Pen $edge, 20; $g.DrawEllipse($pen, 12, 12, 104, 104); $pen.Color = $mid; $pen.Width = 9; $g.DrawEllipse($pen, 12, 12, 104, 104)
-  Add-Shape $g (New-Dot 64 64 40) $lit; Add-Text $g $s 64 64 44 (Get-Rgb 255 20)
+function Add-Stick($g, $s) {  # moved: from above, with an arrow to each side
+  foreach ($i in 0..3) {
+    $a = New-Poly @(@(64, 3), @(82, 22), @(46, 22)); $m = New-Object Drawing.Drawing2D.Matrix; $m.RotateAt(90 * $i, (New-Object Drawing.PointF 64, 64)); $a.Transform($m)
+    Add-Shape $g $a $lit 6
+  }
+  Add-Shape $g (New-Dot 64 64 34) $lit; Add-Text $g $s 64 64 38 (Get-Rgb 255 20)
+}
+function Add-Push($g, $s) {  # pushed in: from the side, with an arrow down onto it, and its letter beside it
+  $p = New-Object Drawing.Drawing2D.GraphicsPath
+  $p.AddString($s, (New-Object Drawing.FontFamily 'Arial'), 1, 100, (New-Object Drawing.PointF 0, 0), [Drawing.StringFormat]::GenericTypographic)
+  $b = $p.GetBounds(); $k = 64 / $b.Height
+  $p.Transform((New-Object Drawing.Drawing2D.Matrix $k, 0, 0, $k, (6 - $b.X * $k), (64 - ($b.Y + $b.Height / 2) * $k)))
+  Add-Shape $g $p $lit 8
+  Add-Shape $g (New-Round 72 104 90 18 9) $dark                                                    # the pad
+  Add-Shape $g (New-Poly @(@(106, 80), @(128, 80), @(134, 104), @(100, 104))) $mid                 # the stem
+  Add-Shape $g (New-Round 80 62 74 20 10) $lit                                                     # the cap
+  Add-Shape $g (New-Poly @(@(108, 6), @(126, 6), @(126, 26), @(142, 26), @(117, 52), @(92, 26), @(108, 26))) $lit
 }
 foreach ($pad in 'xbox', 'ps3') {
   $face = if ($pad -eq 'xbox') { 'Y', 'B', 'A', 'X' } else { 'triangle', 'circle', 'cross', 'square' }
@@ -60,7 +74,8 @@ foreach ($pad in 'xbox', 'ps3') {
   }
   Save-Picture "$pad\hud_dpad.png" 128 128 { param($g) Add-Cross $g -1 }
   $sticks = if ($pad -eq 'xbox') { 'LS', 'RS' } else { 'L3', 'R3' }
-  foreach ($s in $sticks) { Save-Picture "$pad\$s.png" 128 128 { param($g) Add-Stick $g $s.Substring(0, 1) } }
+  foreach ($s in $sticks) { Save-Picture "$pad\$s.png" 168 128 { param($g) Add-Push $g $s.Substring(0, 1) } }
+  foreach ($s in 'L', 'R') { Save-Picture "$pad\stick_$s.png" 128 128 { param($g) Add-Stick $g $s } }
 }
 # Shoulder buttons are flat, triggers tall. The Switch has other names for them, and + and -.
 foreach ($s in @('xbox\LB', 'LB'), @('xbox\RB', 'RB'), @('ps3\L1', 'L1'), @('ps3\R1', 'R1'), @('xbox\switch_L', 'L'), @('xbox\switch_R', 'R')) {
@@ -83,8 +98,8 @@ foreach ($s in @('switch_plus', 1), @('switch_minus', 0)) {
   Save-Picture "xbox\$($s[0]).png" 128 108 { param($g) Add-Shape $g (New-Dot 64 54 46) $lit; $b = New-Object Drawing.SolidBrush (Get-Rgb 255 20); $g.FillRectangle($b, 36, 47, 56, 14); if ($s[1]) { $g.FillRectangle($b, 57, 26, 14, 56) } }
 }
 # All of them together, large and as small as in the game, on a dark, a middle and a bright ground
-$rows = @('A', 'B', 'X', 'Y', 'dpad_up', 'dpad_down', 'dpad_left', 'dpad_right', 'hud_dpad', 'LS', 'RS', 'LB', 'RB', 'LT', 'RT', 'start', 'back'),
-        @('cross', 'circle', 'square', 'triangle', 'dpad_up', 'dpad_down', 'dpad_left', 'dpad_right', 'hud_dpad', 'L3', 'R3', 'L1', 'R1', 'L2', 'R2', 'start', 'select'),
+$rows = @('A', 'B', 'X', 'Y', 'dpad_up', 'dpad_down', 'dpad_left', 'dpad_right', 'stick_L', 'LS', 'RS', 'LB', 'RB', 'LT', 'RT', 'start', 'back'),
+        @('cross', 'circle', 'square', 'triangle', 'dpad_up', 'dpad_down', 'dpad_left', 'dpad_right', 'stick_L', 'L3', 'R3', 'L1', 'R1', 'L2', 'R2', 'start', 'select'),
         @('A', 'B', 'X', 'Y', 'dpad_up', 'dpad_down', 'dpad_left', 'dpad_right', 'hud_dpad', 'LS', 'RS', 'switch_L', 'switch_R', 'switch_ZL', 'switch_ZR', 'switch_plus', 'switch_minus')
 $sheet = New-Object Drawing.Bitmap 1360, 690; $g = [Drawing.Graphics]::FromImage($sheet); $g.InterpolationMode = 'HighQualityBicubic'; $g.TextRenderingHint = 'AntiAlias'
 $font = New-Object Drawing.Font 'Arial', 11; $grounds = 38, 110, 205
@@ -94,8 +109,8 @@ for ($r = 0; $r -lt 3; $r++) {
   $g.DrawString(('Xbox', 'PlayStation', 'Switch')[$r], $font, [Drawing.Brushes]::White, 8, $y)
   for ($k = 0; $k -lt 3; $k++) { $g.FillRectangle((New-Object Drawing.SolidBrush (Get-Rgb 255 $grounds[$k])), 0, $y + 105 + $k * 38, 1360, 38) }
   for ($i = 0; $i -lt 17; $i++) {
-    $p = New-Object Drawing.Bitmap (Join-Path $to "$folder\$($rows[$r][$i]).png"); $x = 10 + $i * 79
-    $g.DrawImage($p, [int]$x, [int]($y + 26), [int]($p.Width / 2), [int]($p.Height / 2))
+    $p = New-Object Drawing.Bitmap (Join-Path $to "$folder\$($rows[$r][$i]).png"); $x = 10 + $i * 79; $by = [Math]::Max(2, $p.Width / 72)
+    $g.DrawImage($p, [int]$x, [int]($y + 26), [int]($p.Width / $by), [int]($p.Height / $by))
     for ($k = 0; $k -lt 3; $k++) { $g.DrawImage($p, [int]($x + 18), [int]($y + 110 + $k * 38), [int]($p.Width / 4.6), [int]($p.Height / 4.6)) }
     $p.Dispose()
   }

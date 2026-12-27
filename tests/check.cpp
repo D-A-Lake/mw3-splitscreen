@@ -130,7 +130,7 @@ void check_switch_pad() {
   check(both, "two Switch pads: both players see their buttons");
 }
 void check_pictures() {  // every button has a picture inside the mod, for each kind of pad
-  static const char* const names[] = {"A", "B", "X", "Y", "LB", "RB", "LT", "RT", "L3", "R3", "D-PAD UP", "D-PAD DOWN", "D-PAD LEFT", "D-PAD RIGHT", "BACK", "START", "LEFT STICK"};
+  static const char* const names[] = {"A", "B", "X", "Y", "LB", "RB", "LT", "RT", "L3", "R3", "D-PAD UP", "D-PAD DOWN", "D-PAD LEFT", "D-PAD RIGHT", "BACK", "START", "LEFT STICK", "RIGHT STICK"};
   int missing = 0;
   for (int kind = 0; kind < 3; kind++)
     for (const char* n : names) {

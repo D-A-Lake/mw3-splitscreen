@@ -1,6 +1,6 @@
 # Changes
 
-## v0.7.0 (not released yet)
+## v0.7.0 (2026-12-27)
 
 - **Stick and button layouts for each player**, in the pause menu, kept in mw3ss.cfg. Sticks: Default, Southpaw, Legacy, Legacy Southpaw, exactly as in the
   console's own files, which are still in the PC version. Buttons: Default, Tactical (crouch on the right stick, melee on B), Lefty (triggers and bumpers
@@ -15,12 +15,15 @@
   the lower one (B there) jumps and confirms. ZL and ZR are only on or off, and there is no rumble. Nintendo's own controllers and Joy-Cons still need Steam Input
 - **Button pictures of our own** instead of the game's: a face button is one lit dot of four in a diamond, a direction one lit arm of a cross. They show the place, so they are
   right whatever is printed on the button. `tools/draw-glyphs.ps1` draws them. Pictures of your own in `<game>\glyphs` still win
+- Fixed: when the game was paused while player 1 looked through a camera (Firewall), their half showed a grainy picture of what player 2 sees
+- The pictures for a stick pushed in show just that, and there is another one for a stick that is moved
 - Fixed: when player 1's controller dropped out while their pause menu was open, it counted as all buttons at once and changed look speed, invert look, aim
   assist, rumble and HUD size
 - **Tried** in the game with simulated controllers: all 16 Survival maps of the disc, Terminal and all 16 missions (those with two roles both ways round), each
   loaded and played for some seconds with pictures of both halves, not to the end; both pause menus; Southpaw, Tactical, Lefty; the guest account over two maps; the lock with
-  packets sent from the same PC, and from the lobby on; two real PowerA Switch controllers in the menus and in missions, each unplugged and plugged in again, too, and the new button pictures. **Not tried:** Switch controllers of other makers, two people with real controllers, the Legacy and flipped layouts beyond the menu, packets from another
-  computer or through Steam, Chaos from its own page (it needs an add-on)
+  packets sent from the same PC, and from the lobby on. Tried with two real PowerA Switch controllers: the menus and missions, each controller unplugged and plugged in again,
+  the new button pictures. **Not tried in the game:** the fix for the camera in a pause and the new pictures for the sticks (they only passed the test program), Switch controllers of other makers, a whole match, the Legacy and flipped
+  layouts beyond the menu, packets from another computer or through Steam, Chaos from its own page (it needs an add-on)
 - Known: the game takes about 75 MB more memory with every map loaded, with split screen on or off
 
 ## v0.6.1 (2026-12-27)

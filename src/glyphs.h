@@ -3,7 +3,7 @@
 //   PlayStation: a cross, b circle, c square, d triangle, e L1, f R1, g L2, h R2, y Select/Create, o Start/Options
 //   Xbox: A, B, C (X), D (Y), i LB, j RB, k LT, l RT, z Back, s Start
 //   Switch: E L, F R, G ZL, I ZR, K -, J +, in the folder of the Xbox ones; the rest is as for Xbox
-//   both: m n q sticks, u v w x D-pad up down left right, H the D-pad itself
+//   both: m n sticks pushed in, q r sticks moved, u v w x D-pad up down left right, H the D-pad itself
 // The pictures travel inside the mod (glyphs_data.h, made by tools/make-glyphs.sh from assets/glyphs). One of the player's own in <game>\glyphs\xbox\A.png or <game>\glyphs\ps3\cross.png
 // is used instead when it is there. They are read with the decoder of Windows (also in Wine and Proton).
 // Before this file each mod says what its game needs: GLYPH_TABLE (place of the list of textures in a material, 0: look for it), GLYPH_MATERIAL, GLYPH_IMAGE (sizes), GLYPH_TEXTURE
@@ -45,7 +45,7 @@ const char* glyph_file(char id, bool ps) {
       {'c', nullptr, "square"}, {'d', nullptr, "triangle"}, {'e', nullptr, "L1"}, {'f', nullptr, "R1"}, {'g', nullptr, "L2"}, {'h', nullptr, "R2"},
       {'i', "LB", nullptr}, {'j', "RB", nullptr}, {'k', "LT", nullptr}, {'l', "RT", nullptr}, {'m', "LS", "L3"}, {'n', "RS", "R3"},
       {'u', "dpad_up", "dpad_up"}, {'v', "dpad_down", "dpad_down"}, {'w', "dpad_left", "dpad_left"}, {'x', "dpad_right", "dpad_right"},
-      {'y', nullptr, "select"}, {'o', nullptr, "start"}, {'z', "back", nullptr}, {'s', "start", nullptr}, {'q', "LS", "L3"}, {'H', "hud_dpad", "hud_dpad"},
+      {'y', nullptr, "select"}, {'o', nullptr, "start"}, {'z', "back", nullptr}, {'s', "start", nullptr}, {'q', "stick_L", "stick_L"}, {'r', "stick_R", "stick_R"}, {'H', "hud_dpad", "hud_dpad"},
       {'E', "switch_L", nullptr}, {'F', "switch_R", nullptr}, {'G', "switch_ZL", nullptr}, {'I', "switch_ZR", nullptr}, {'J', "switch_plus", nullptr}, {'K', "switch_minus", nullptr}};
   for (const auto& n : names)
     if (n.id == id) return ps ? n.ps3 : n.xbox;
@@ -126,7 +126,8 @@ GlyphBox glyph_box(char id, void* font) {  // at text scale 1; tall: the capital
   else if (strchr("gh", id)) b = {28, 32, 32};
   else if (strchr("ijEF", id)) b = {32, 21, 32};
   else if (strchr("klGI", id)) b = {28, 32, 32};
-  else if (strchr("mnq", id)) b = {32, 32, 34};
+  else if (strchr("mn", id)) b = {42, 32, 44};
+  else if (strchr("qr", id)) b = {34, 34, 36};
   else if (strchr("yo", id)) b = {32, 27, 32};
   else if (strchr("zsJK", id)) b = {32, 27, 32};
   if (const Glyph* const g = glyph_for(id, ps)) b.h = b.w * float(g->h) / float(g->w);  // a picture of the player's own may have another shape

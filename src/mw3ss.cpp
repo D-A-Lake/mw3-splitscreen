@@ -5183,7 +5183,7 @@ const char* button_mark(const char* name, int kind) {
       {"L3", "\x01""m", "\x01""m"}, {"LS", "\x01""m", "\x01""m"}, {"R3", "\x01""n", "\x01""n"}, {"RS", "\x01""n", "\x01""n"},
       {"D-PAD UP", "\x01""u", "\x01""u"}, {"D-PAD DOWN", "\x01""v", "\x01""v"}, {"D-PAD LEFT", "\x01""w", "\x01""w"}, {"D-PAD RIGHT", "\x01""x", "\x01""x"},
       {"CREATE", "\x01""y", "\x01""z"}, {"BACK", "\x01""y", "\x01""z"},
-      {"START", "\x01""o", "\x01""s"}, {"LEFT STICK", "\x01""q", "\x01""q"}};
+      {"START", "\x01""o", "\x01""s"}, {"LEFT STICK", "\x01""q", "\x01""q"}, {"RIGHT STICK", "\x01""r", "\x01""r"}};
   char plain[32];  // without colours
   size_t n = 0;
   for (const char* s = name; *s && n + 1 < sizeof plain; s++) {
@@ -5885,24 +5885,38 @@ bool p1_remote() { return (at<uint32_t>(0x14052a084 + 0x10) & 2) || (at<uint32_t
 // stun grenades leave trails, a flashbang freezes the last picture and lets it fade away. The game's copy of a part of
 // the screen does nothing on PC (0x14018a870) and its drawing starts at the top left corner, so: copy the whole screen
 // (0x1401d2980) once both halves are there, before player 2's HUD, and draw the lower half of the copy ourselves.
-// Player 2's own old picture. Copied and used on the drawing thread, inside the game's drawing commands: "copy the screen"
-// with the numbers 8 (copy) and 9 (let go of it), and the drawing of the old picture with 8 as its left edge.
-IDirect3DTexture9* g_oldTexture = nullptr;
-uint8_t g_oldImage[0x80];  // looks like the game's image, with our texture
+// Each player's own old picture. Copied and used on the drawing thread, inside the game's drawing commands: "copy the screen"
+// with the numbers 0 (the game's own, for player 1), 8 (copy for player 2) and 9 (let go of that), and the drawing of the old picture
+// with 8 as its left edge. Player 1's was the game's: that one is also used for other things while a picture is made, player 2's too.
+IDirect3DTexture9* g_oldTextures[2] = {};
+uint8_t g_oldImages[2][0x80];  // look like the game's image, with our texture
 using DrawCommand_t = void(__fastcall*)(uintptr_t* at);
 DrawCommand_t g_origCopyScreen = nullptr, g_origDrawOld = nullptr;
-void old_texture_free() {
-  if (g_oldTexture) g_oldTexture->Release();
-  g_oldTexture = nullptr;
+void old_texture_free(int player) {
+  if (g_oldTextures[player]) g_oldTextures[player]->Release();
+  g_oldTextures[player] = nullptr;
 }
+#ifdef MW3SS_TEST
+int g_oldTest = 3;  // "!old N", bits: 1 player 1 has a copy of their own, 2 no trail while the time stands
+#endif
 // Player 1's old picture (trails of thermal pictures, a flash): the game takes it from the top left corner of the screen, where player 2 may be.
 void hook_old_quad(void* material, float x, float y, float w, float h, float u, float v, float u2, float v2, uint32_t rgba, int pass) {  // calls of 0x140188750
   if (g_split) {
     const Half r = half_of(1);
     const float du = float(r.x) / float(vid_w()), dv = float(r.y) / float(vid_h());
     u += du, u2 += du, v += dv, v2 += dv;
+    if (g_oldTextures[0]) at<uintptr_t>(0x1415e8ff0) = reinterpret_cast<uintptr_t>(g_oldImages[0]);
   }
   reinterpret_cast<void (*)(void*, float, float, float, float, float, float, float, float, uint32_t, int)>(va(0x140188750))(material, x, y, w, h, u, v, u2, v2, rgba, pass);
+}
+// A trail while the game is paused: no time goes by, so the old picture was drawn at nearly full strength and never taken anew. A camera of player 1
+// then showed what player 2 sees. Nothing moves in a pause, so there is no trail to be seen.
+void hook_old_trail(void* material, float x, float y, float w, float h, float u, float v, float u2, float v2, uint32_t rgba, int pass) {  // 0x1401868b0
+  bool stands = g_split && at<int>(0x1415e9438) == at<int>(0x141887e20);
+#ifdef MW3SS_TEST
+  stands &= (g_oldTest & 2) != 0;
+#endif
+  if (!stands) hook_old_quad(material, x, y, w, h, u, v, u2, v2, rgba, pass);
 }
 // The edge of the night vision goggles is drawn like a copy of the whole screen: each half got its part of one big picture, round at
 // the outer corners and straight in the middle of the screen. Here each half gets the whole picture.
@@ -5912,35 +5926,45 @@ void hook_screen_quad(void* material, float x, float y, float w, float h, float 
 }
 void __fastcall hook_copy_screen(uintptr_t* cmd) {  // 0x14018a780
   const int id = reinterpret_cast<int*>(*cmd)[1];
-  if (id < 8) return g_origCopyScreen(cmd);
+  bool own = !id && g_split;
+#ifdef MW3SS_TEST
+  own &= (g_oldTest & 1) != 0;
+#endif
+  if (id < 8 && !own) {
+    if (!id) old_texture_free(0);
+    return g_origCopyScreen(cmd);
+  }
+  const int p = own ? 0 : 1;
   if (at<int>(0x1415e504c)) reinterpret_cast<Void_t>(va(0x140196280))();  // what is still to be drawn
   if (id == 9) {
-    old_texture_free();
+    old_texture_free(1);
+  } else if (own && g_oldTextures[0] && at<int>(0x141887e20) == at<int>(0x1415e9438)) {  // as the game does: once for each moment
   } else if (const uintptr_t image = at<uintptr_t>(0x141bb6e00)) {
     const uintptr_t target = at<uintptr_t>(0x14040ec20);
     auto device = *reinterpret_cast<IDirect3DDevice9**>(target + 0x110);
     auto from = at<IDirect3DSurface9*>(0x141bb6e08 + uintptr_t(*reinterpret_cast<int*>(target + 0xbd8)) * 0x20);
     auto theirs = *reinterpret_cast<IDirect3DTexture9**>(image);
-    if (!g_oldTexture && theirs) {
+    if (!g_oldTextures[p] && theirs) {
       D3DSURFACE_DESC d{};
       theirs->GetLevelDesc(0, &d);
-      const HRESULT r = device->CreateTexture(d.Width, d.Height, 1, D3DUSAGE_RENDERTARGET, d.Format, D3DPOOL_DEFAULT, &g_oldTexture, nullptr);
-      if (FAILED(r)) g_oldTexture = nullptr, logf("old picture for player 2: failed %lx", (unsigned long)r);
-      memcpy(g_oldImage, reinterpret_cast<void*>(image), sizeof g_oldImage);
-      *reinterpret_cast<IDirect3DTexture9**>(g_oldImage) = g_oldTexture;
+      const HRESULT r = device->CreateTexture(d.Width, d.Height, 1, D3DUSAGE_RENDERTARGET, d.Format, D3DPOOL_DEFAULT, &g_oldTextures[p], nullptr);
+      if (FAILED(r)) g_oldTextures[p] = nullptr, logf("old picture for player %d: failed %lx", p + 1, (unsigned long)r);
+      memcpy(g_oldImages[p], reinterpret_cast<void*>(image), sizeof g_oldImages[p]);
+      *reinterpret_cast<IDirect3DTexture9**>(g_oldImages[p]) = g_oldTextures[p];
     }
     IDirect3DSurface9* to = nullptr;
-    if (g_oldTexture && from && SUCCEEDED(g_oldTexture->GetSurfaceLevel(0, &to))) {
+    if (g_oldTextures[p] && from && SUCCEEDED(g_oldTextures[p]->GetSurfaceLevel(0, &to))) {
       device->StretchRect(from, nullptr, to, nullptr, D3DTEXF_LINEAR);
       to->Release();
     }
+    if (own) at<int>(0x141887e20) = at<int>(0x1415e9438);
   }
   *cmd += *reinterpret_cast<uint16_t*>(*cmd + 2);
 }
 void __fastcall hook_draw_old(uintptr_t* cmd) {  // 0x1401868f0
   const bool ours = reinterpret_cast<float*>(*cmd)[4] == 8.f;
   g_origDrawOld(cmd);
-  if (ours && g_oldTexture) at<uintptr_t>(0x1415e8ff0) = reinterpret_cast<uintptr_t>(g_oldImage);
+  if (ours && g_oldTextures[1]) at<uintptr_t>(0x1415e8ff0) = reinterpret_cast<uintptr_t>(g_oldImages[1]);
 }
 #ifdef MW3SS_TEST
 // "!shot FILE": the picture the game has just finished, half as wide and high, as a BMP; also when the game's window cannot be seen.
@@ -6014,7 +6038,7 @@ void shot(const char* path) {
 }
 #endif
 void hook_before_reset() {  // 0x1401b9d00, called before the game resets the graphics device: nothing of ours may be left
-  old_texture_free();
+  old_texture_free(0), old_texture_free(1);
   reinterpret_cast<Void_t>(va(0x1401b9d00))();
 }
 void p2_old_picture(uintptr_t ps, float top, float w, float h) {
@@ -6582,8 +6606,8 @@ bool install_m3() {
   for (const uintptr_t site : {0x140052f83, 0x140053275})
     if (!patch_call(site, 0x1400384a0, reinterpret_cast<void*>(hook_marker))) logf("markers during a restart: FAILED");
   static const uint8_t copyScreen[] = {0x48, 0x89, 0x6c, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18};
-  for (const uintptr_t site : {0x1401868b0, 0x140186a2a})
-    if (!patch_call(site, 0x140188750, reinterpret_cast<void*>(hook_old_quad))) logf("old picture of a half: FAILED");
+  if (!patch_call(0x1401868b0, 0x140188750, reinterpret_cast<void*>(hook_old_trail)) || !patch_call(0x140186a2a, 0x140188750, reinterpret_cast<void*>(hook_old_quad)))
+    logf("old picture of a half: FAILED");
   if (!patch_call(0x14018bdc3, 0x140188750, reinterpret_cast<void*>(hook_screen_quad))) logf("edge of the goggles: FAILED");
   static const uint8_t damaged[7] = {0x48, 0x8b, 0xc4, 0x48, 0x89, 0x58, 0x08};
   logf("numbers of the players: %s", (g_origDamage = reinterpret_cast<DamageFn_t>(detour(0x14012c280, damaged, sizeof damaged, reinterpret_cast<void*>(hook_damage_done), &g_origDamage))) ? "ok" : "FAILED");
@@ -8156,7 +8180,7 @@ void glyph_sheet() {
   if (!g_sheet) return;
   const float w = float(vid_w()), h = float(vid_h()), back[4] = {0.1f, 0.1f, 0.12f, 1}, white[4] = {1, 1, 1, 1};
   hud_rect(0, 0, w, h, back);
-  static const char* const rows[] = {"Xbox  \x01""A \x01""B \x01""C \x01""D \x01""i \x01""j \x01""k \x01""l \x01""z \x01""s end", "Switch  \x01""A \x01""E \x01""F \x01""G \x01""I \x01""K \x01""J end", "PS  \x01""a \x01""b \x01""c \x01""d \x01""e \x01""f \x01""g \x01""h \x01""y \x01""o end", "Pad  \x01""m \x01""n \x01""u \x01""v \x01""w \x01""x \x01""q end"};
+  static const char* const rows[] = {"Xbox  \x01""A \x01""B \x01""C \x01""D \x01""i \x01""j \x01""k \x01""l \x01""z \x01""s end", "Switch  \x01""A \x01""E \x01""F \x01""G \x01""I \x01""K \x01""J end", "PS  \x01""a \x01""b \x01""c \x01""d \x01""e \x01""f \x01""g \x01""h \x01""y \x01""o end", "Pad  \x01""m \x01""n \x01""u \x01""v \x01""w \x01""x \x01""q \x01""r end"};
   float y = h * 0.08f;
   for (const float s : {0.3f, 0.5f, 0.75f, 1.2f})
     for (const char* r : rows) hud_text(r, w * 0.03f, y, s * h / 720, white), y += h * (0.022f + 0.058f * s);
@@ -8466,6 +8490,8 @@ void mod_command(char* line) {
     g_sndTest = arg ? atoi(arg) : 0;
   } else if (!strcmp(line, "!dronelook") && arg) {
     g_remoteBlur = float(atof(arg));
+  } else if (!strcmp(line, "!old") && arg) {
+    g_oldTest = atoi(arg);
   } else if (!strcmp(line, "!smear")) {
     if (arg) g_smear = atoi(arg);
   } else if (!strcmp(line, "!hurt") && arg) {
