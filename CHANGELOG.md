@@ -20,9 +20,10 @@
 - On screens narrower than 16:9 the lobby's panel stands exactly below the picture of the map
 - Tried in the game (2560 x 1600, a wired Xbox 360 pad for player 1, made-up input for player 2): the menus with the pad alone, Terminal from the lobby into the
   first wave, both windows for the difficulty and a mission with two different ones, about 105 pictures a second
-- Tried with two real Xbox controllers: Terminal for a few minutes, and Stay Sharp side by side
+- Tried with two real Xbox controllers: Terminal for a few minutes; Stay Sharp with player 1 on the right; player 1 at the bottom, in the full and the classic
+  layout; Firewall with the roles both ways round (swapped with A), the cameras, and night vision for each player
 - Not tried in the game: a whole match, the PlayStation pad for player 1, vehicles and missiles with player 1's pad,
-  swapping the roles with A, the lobby's notice about Steam
+  the lobby's notice about Steam
 - Aiming with a real Xbox 360 pad as player 1 felt right to the one player who tried it, with the numbers as they are
 - Not checked against a video of the console: the turn speeds (260 and 90 degrees a second, 90 and 55 while aiming) and the numbers of the aim assist. They are
   from memory of older console versions of this engine, not confirmed for this game. All stand together in `AimNumbers`; test builds change them while playing (`!aim yaw 260`)
