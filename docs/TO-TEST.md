@@ -19,9 +19,12 @@ For whoever works on this, person or AI. The aim: find faults before a player do
 
 - [ ] The scripts of the 16 missions (`so_*.ff`) were read for `level.player` and `level.players[0]`: one fault, corrected (`kScriptFixes`: bytes of the loaded script). Before calling a place a fault,
       follow it back to the start of the mission: two that looked like faults are only reached by one player alone, or from a start in the middle that the developers used
-- [ ] The 78 shared scripts were searched for distances only: all found are corrected (`shout_distance_here`). Not searched: looking directions, touching an area, rumble
+- [x] The shared scripts were searched for `level.player`: distances (`shout_distance_here`), touching an area (`hook_touching`), who is the target (`kScriptFixes`). Tank shock and
+      vehicles whose explosion kills player 1 only are in the scripts, but no mission for two uses them
+- [ ] Not seen in play: a rocket that flies past player 2, a helmet that stays, a helicopter that crashes near player 2, the transport helicopter in Survival
+- [ ] The game keeps the shared scripts from one mission to the next, corrections included: to compare with `!old 9`, start the game anew
 - [ ] Milehigh: player 2 starts with 75 spare rounds for the pistol, player 1 with 60. The mission's own script does that; left as it is
-- [ ] Mission scripts first: rumble, shaking and rockets, which were player-1-only in MW2
+- [x] Shaking and rockets, which were player-1-only in MW2: were so here, corrected. The rumble that scripts ask for goes to player 1 only: the mod makes its own from shots, wounds and shaking
 - [ ] A dying soldier's last grenade beside player 2; answers and names of places called out near player 2 alone
 - [ ] A long mission with much radio to its end (only the first minute of four was watched after the change)
 - [ ] The Delta camp: the white square on the door in both halves; compare it with the plain game

@@ -8674,6 +8674,9 @@ void mod_command(char* line) {
     float to[3] = {};
     if (sscanf(arg, "%d %f %f %f", &who, &to[0], &to[1], &to[2]) == 4 && (who == 1 || who == 2))
       reinterpret_cast<void(__fastcall*)(uintptr_t, const float*)>(va(0x140122e00))(va(0x140f57cf0) + uintptr_t(who - 1) * 0x2a0, to);
+  } else if (!strcmp(line, "!repulse")) {  // what pushes rockets aside right now, and whom it guards
+    for (int i = 0; i < 32; i++)
+      if (const uintptr_t r = 0x14118dad0 + uintptr_t(i) * 0x1c; at<uint8_t>(r)) logf("repulsor %d: type %d, entity %d", i, at<uint8_t>(r + 1), at<uint16_t>(r + 2));
   } else if (!strcmp(line, "!where")) {  // where both players are
     for (int i = 0; i < 2; i++)
       if (const uintptr_t ps = at<uintptr_t>(0x140f57cf0 + uintptr_t(i) * 0x2a0 + 0x110))
@@ -8950,7 +8953,11 @@ bool shout_distance_here(const uint8_t* p) {  // p: just after the call in the s
       {3, 7, {0x04, 0x00, 0x04, 0x4a, 0x57, 0x27, 0x00}},                    // battlechatter_ai: nearer than 1024
       {4, 7, {0x04, 0x00, 0x02, 0x4a, 0x57, 0x0c, 0x00}},                    // a grenade nearer than 512
       {3, 7, {0x02, 0xaf, 0x4a, 0x57, 0x02, 0x00, 0x0c}},                    // pain: a dying soldier's last grenade, not within 175 of a player
-      {5, 7, {0x06, 0xe1, 0x0b, 0x00, 0x00, 0x4a, 0x57}}};                   // the gas in Paris (kScriptFixes made it a distance()): nearer than 3041
+      // these were distanceSquared() until kScriptFixes made them a distance()
+      {5, 7, {0x06, 0xe1, 0x0b, 0x00, 0x00, 0x4a, 0x57}},                    // the gas in Paris: nearer than 3041
+      {3, 7, {0x06, 0x00, 0x02, 0x00, 0x00, 0x4b, 0x57}},                    // death: a lost helmet stays while a player is within 512
+      {3, 7, {0x06, 0xb8, 0x0b, 0x00, 0x00, 0x4b, 0x57}},                    // a helicopter that crashes shakes the ground: not farther than 3000
+      {0, 7, {0x06, 0x80, 0x01, 0x00, 0x00, 0x4a, 0x96}}};                   // combat: a warning of somebody nearer than 384
   if (p[-3] != 0x86 || p[-2] != 0xd2 || p[-1] != 0) return false;            // distance()
   for (const auto& k : kPlaces)
     if (!memcmp(p, k.after, k.n) && !memcmp(p - 3 - k.before - sizeof kPlayer, kPlayer, sizeof kPlayer)) return true;
@@ -8980,11 +8987,19 @@ void hook_script_distance(float d) {  // call of 0x14025c0a0 (hand a number back
   reinterpret_cast<void (*)(float)>(va(0x14025c0a0))(d);
 }
 
-// Places in the scripts of the missions that name level.player, who is always player 1, where the other player can be meant. They are compiled, so
-// the bytes are corrected right after a script is loaded, and only where every byte is as expected. The missions were searched for level.player:
-// the other places found are right, handle both players, or are only reached by one player alone or by a way in that the developers used.
-struct ScriptFix { const char* script; int at, n; uint8_t was[8], now[8]; };
+// Places in the scripts that name level.player, who is always player 1, where the other player can be meant. They are compiled, so the bytes are
+// corrected right after a script is loaded, and only where every byte is as expected. The missions and the scripts they share were searched for
+// level.player: the other places found are right, handle both players, or no mission for two comes there. Shared scripts have a number for a name.
+struct ScriptFix { const char* script; int at, n; uint8_t was[9], now[9]; };
 const ScriptFix kScriptFixes[] = {
+    // The first rockets of a soldier (by difficulty two, one or none) are pushed aside if they are meant for level.player: now for any player,
+    // isplayer(), and what pushes them stands at the one they are meant for, self.enemy
+    {"animscripts/shared", 0xbcc, 9, {0x95, 0x00, 0x6a, 0x9f, 0x07, 0x67, 0x62, 0x08, 0x49}, {0x95, 0x00, 0x6a, 0x9f, 0x07, 0x85, 0x7f, 0x01, 0x97}},
+    {"animscripts/shared", 0xc53, 6, {0x04, 0x88, 0x13, 0x67, 0x62, 0x08}, {0x04, 0x88, 0x13, 0x69, 0x9f, 0x07}},
+    // Three squares of a distance, as the gas below: helmets, crashing helicopters, a warning
+    {"animscripts/death", 0x74b, 8, {0x86, 0xd4, 0x00, 0x06, 0x00, 0x00, 0x04, 0x00}, {0x86, 0xd2, 0x00, 0x06, 0x00, 0x02, 0x00, 0x00}},
+    {"363", 0xee8, 8, {0x86, 0xd4, 0x00, 0x06, 0x40, 0x54, 0x89, 0x00}, {0x86, 0xd2, 0x00, 0x06, 0xb8, 0x0b, 0x00, 0x00}},
+    {"animscripts/combat_utility", 0x25b, 8, {0x86, 0xd4, 0x00, 0x06, 0x00, 0x40, 0x02, 0x00}, {0x86, 0xd2, 0x00, 0x06, 0x80, 0x01, 0x00, 0x00}},
     // Gas in Paris: it whirls around whoever walks through it, but only within 3041 of player 1. The square of the distance becomes the distance,
     // which shout_distance_here measures from the nearer player
     {"maps/so_jeep_paris_b", 0x2e0d, 8, {0x86, 0xd4, 0x00, 0x06, 0xd0, 0x24, 0x8d, 0x00}, {0x86, 0xd2, 0x00, 0x06, 0xe1, 0x0b, 0x00, 0x00}}};
@@ -9015,6 +9030,29 @@ void __fastcall hook_load_script(const char* name) {  // call of 0x14025b7f0: pu
   const int n = s && s->code ? fix_script(name, s->code, s->size) : -1;
   if (n < 0) logf("script %s: not as expected, left alone", name);
   else logf("script %s: %d places corrected for player 2", name, n);
+}
+
+// Tanks and helicopters shake the ground while level.player touches the area around them. Asked at this place, it is either player
+bool shake_area_here(const uint8_t* p) {  // p: just after the call in the script: while (level.player istouching(area) && ...)
+  static const uint8_t kBefore[] = {0x10, 0x67, 0x62, 0x08, 0x8c, 0x9a, 0x80}, kAfter[] = {0x45, 0x04, 0x00, 0x69, 0xb7, 0x29, 0x96, 0x45};
+  return !memcmp(p - sizeof kBefore, kBefore, sizeof kBefore) && !memcmp(p, kAfter, sizeof kAfter);
+}
+void hook_touching(int touches) {  // call of 0x14025bee0 (hand yes or no back to the script) at the end of istouching()
+  const uint8_t* const* frame = at<const uint8_t* const*>(0x14246a338);
+  if (!touches && g_local && g_split && frame && *frame && shake_area_here(*frame) && at<uintptr_t>(0x140f57cf0 + 0x2a0 + 0x110)) {
+    const uintptr_t area = reinterpret_cast<uintptr_t(__fastcall*)(int)>(va(0x1401650f0))(0);  // the entity in the brackets
+    const uintptr_t two = 0x140f57cf0 + 0x2a0;
+    float box[6];  // the middle and half the size, as the game takes it for player 1
+    for (int i = 0; i < 3; i++) box[i] = at<float>(two + 0xec + i * 4) + at<float>(two + 0xb8 + i * 4);
+    box[3] = box[4] = fmaxf(at<float>(two + 0xc4), at<float>(two + 0xc8));
+    box[5] = fmaxf(box[3], at<float>(two + 0xcc));
+    touches = reinterpret_cast<int(__fastcall*)(const float*, uintptr_t)>(va(0x14026a2f0))(box, area);
+#ifdef MW3SS_TEST
+    static int told = 0;
+    if (touches && told < 300) told++, logf("shake area: player 2 alone is in it");
+#endif
+  }
+  reinterpret_cast<void(__fastcall*)(int)>(va(0x14025bee0))(touches);
 }
 
 // Scripts wait for a spoken line to end. How long it takes is told to the server ("sl"), in co-op by the one of the two computers the
@@ -9079,6 +9117,7 @@ bool install_all() {  // false: split screen cannot work
                                    patch_call(0x140050359, 0x140052030, reinterpret_cast<void*>(hook_hint_text)) ? "ok" : "FAILED");
   logf("shouts near player 2: %s", patch_call(0x14014f906, 0x14025c0a0, reinterpret_cast<void*>(hook_script_distance)) ? "ok" : "FAILED");
   logf("sound lengths: %s", sound_lengths_hooked() ? "ok" : "FAILED");
+  logf("shaking near player 2: %s", patch_call(0x14014a6cd, 0x14025bee0, reinterpret_cast<void*>(hook_touching)) ? "ok" : "FAILED");
   logf("mission scripts: %s", patch_call(0x140252263, 0x14025b7f0, reinterpret_cast<void*>(hook_load_script)) ? "ok" : "FAILED");
   logf("hint keys: %s", patch_call(0x1400527a2, 0x1402b0050, reinterpret_cast<void*>(hook_key_of)) &&
                                  patch_call(0x140052547, 0x1402b0050, reinterpret_cast<void*>(hook_key_of)) ? "ok" : "FAILED");

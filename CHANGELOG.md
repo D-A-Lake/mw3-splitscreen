@@ -1,5 +1,22 @@
 # Changes
 
+## Not released yet
+
+The scripts that all missions and Survival share were read for places that ask for player 1 only. Found and fixed, tried with simulated players, the two far apart:
+
+- Fixed: a soldier's first rockets (how many depends on the difficulty) are pushed aside, but only for player 1. Now it is the player they are meant for. Tried in Paris: with the
+  change the push stands at player 2, without it there was none in 44 seconds. That a rocket really flies past was not looked at
+- Fixed: the big transport helicopter shook the ground only if player 1 was near. Now either player is enough. Tried in the Manhattan mission: player 2 alone under it feels it,
+  and player 1's controller stays still. Not tried in Survival, where it comes too
+
+Fixed the same way, checked against the game's scripts but not seen in play:
+
+- Helmets shot off an enemy beside player 2 vanished at once while player 1 was farther than 512 units away
+- A helicopter that crashes shook the ground only within 3000 units of player 1
+- Soldiers warned each other of a player who is close only if that was player 1
+
+Left as they are: the bodies of the distant soldiers in Survival who are only scenery vanish when player 1 does not see them, and a grenade aimed at a comrade may be aimed at player 1 instead.
+
 ## v0.7.2 (2026-12-27)
 
 - Fixed: in the Paris mission with the gas it did not whirl around player 2 while player 1 was more than 3041 units away. Tried in the mission with simulated players,

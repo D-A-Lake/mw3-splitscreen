@@ -152,7 +152,7 @@ void check_end_pages() {  // menus as the game has them: the name stands at +8
 void check_scripts() {  // the corrections in the scripts of the missions
   static uint8_t code[0x6000], as[0x6000];
   bool right = true, once = true, other = true;
-  for (const char* name : {"maps/so_jeep_paris_b"}) {
+  for (const char* name : {"maps/so_jeep_paris_b", "animscripts/shared", "animscripts/death", "animscripts/combat_utility", "363"}) {
     memset(code, 0x93, sizeof code);
     int places = 0;
     for (const ScriptFix& f : kScriptFixes)
@@ -175,6 +175,14 @@ void check_scripts() {  // the corrections in the scripts of the missions
   check(other && fix_script("maps/so_ied_berlin", code, sizeof code) == 0, "another version of a script is left alone");
   uint8_t gas[] = {0x67, 0x62, 0x08, 0x94, 0x6a, 0x85, 0x06, 0x95, 0, 0x6a, 0x85, 0x06, 0x86, 0xd2, 0, 0x06, 0xe1, 0x0b, 0, 0, 0x4a, 0x57, 0x23, 0};
   check(shout_distance_here(gas + 15), "gas: the distance is taken from the nearer player");
+  uint8_t near2[] = {0x67, 0x62, 0x08, 0x94, 0x6a, 0x85, 0x06, 0x69, 0x85, 0x06, 0x86, 0xd2, 0, 0x06, 0, 0x02, 0, 0, 0x4b, 0x57}, warn[] = {0x67, 0x62, 0x08, 0x94, 0x6a, 0x85, 0x06, 0x86, 0xd2, 0, 0x06, 0x80, 0x01, 0, 0, 0x4a, 0x96};
+  bool all = shout_distance_here(near2 + 13) && shout_distance_here(warn + 10);
+  near2[14] = 0xb8, near2[15] = 0x0b;
+  check(all && shout_distance_here(near2 + 13), "helmets, crashing helicopters, a warning: the same");
+  uint8_t area[] = {0x10, 0x67, 0x62, 0x08, 0x8c, 0x9a, 0x80, 0x45, 0x04, 0x00, 0x69, 0xb7, 0x29, 0x96, 0x45, 0x07, 0x00};
+  all = shake_area_here(area + 7);
+  area[2] = 0x37;  // another variable than level.player
+  check(all && !shake_area_here(area + 7), "shaking near tanks: only the place that asks for player 1");
 }
 void check_stats() {  // the numbers of the end screen
   Stats s[2] = {{16, 0, 10, 70, 1, 2, 0}, {47, 2, 0, 0, 0, 3, 0}};
