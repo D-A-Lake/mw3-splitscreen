@@ -773,6 +773,7 @@ float hud_k();
 int g_hudSize = 100;  // of the HUD in split screen, percent
 float g_hudMul = 1.f;  // the same while the mod draws its part of it
 const char* button_mark(const char* name, int kind);
+bool end_page_up();
 bool lobby_catches(int key, int down);
 bool lobby_page();
 extern char g_pendingMap[64];
@@ -1549,7 +1550,7 @@ void pad_poll() {
     return;
   }
   if (!g_local) return;
-  if (g_p1Lost && game_menu_up() && strstr(raw_top_menu(), "eog_")) {  // the end screen is player 1's: without their pad nobody could go on
+  if (g_p1Lost && end_page_up()) {  // the end screen is player 1's: without their pad nobody could go on
     static int stick = 0;
     const int dir = menu_stick(p), push = dir != stick ? dir : 0;
     stick = dir;
@@ -3536,10 +3537,10 @@ void rumble_quiet() {
 // ---- What each player did, for the end screen ----
 struct Stats { int kills, heads, hits, shots, revives, downs, hitTime; };
 Stats g_stats[2] = {};
-void stats_hit(int player, bool enemy, int before, int after, int place, int kind, int time) {  // from the server part, after the damage
+void stats_hit(int player, bool enemy, int before, int after, int place, int kind, int time, bool mounted) {  // from the server part, after the damage
   Stats& s = g_stats[player];
   if (!enemy || before <= 0) return;
-  if (kind >= 1 && kind <= 3 && s.hitTime != time) s.hits++, s.hitTime = time;  // bullets; the pellets of a shotgun are one shot
+  if (kind >= 1 && kind <= 3 && s.hitTime != time && !mounted) s.hits++, s.hitTime = time;  // bullets; the pellets of a shotgun are one shot. Not of a turret: its shots are not counted, either
   if (after > 0) return;
   s.kills++;
   if (place == 1 || place == 2) s.heads++;  // helmet, head
@@ -3561,30 +3562,57 @@ void stats_frame(int time, const bool down[2], const bool busy[2], const float p
     was[p] = down[p];
   }
 }
+// The mission counts kills for itself and shows them in the summary below: also those by what a player set off, which ours misses. The same numbers
+// here: from its rows, player 1's in the column under "you" (the second in missions, the third in Survival) and player 2's in the next one. In Survival it has
+// headshots, accuracy and revives, too. ("round" in sp/playerdata.def is no use: in a mission it still has the last Survival match.) cell: the text at a row and column, from 1.
+template <class Cell> void stats_of_summary(Stats stats[2], Cell cell) {
+  int you = 0;  // the texts are the game's names for them ("@SPECIAL_OPS_PERFORMANCE_YOU"), the same in every language
+  for (int row = 1; row <= 2 && !you; row++)
+    for (int column = 2; column <= 3 && !you; column++)
+      if (const char* s = cell(row, column); s && strlen(s) > 4 && !strcmp(s + strlen(s) - 4, "_YOU")) you = column;
+  for (int row = 2; row <= 9 && you; row++) {
+    const char* label = cell(row, 1);
+    if (!label || label[0] != '@') continue;
+    const int what = strstr(label, "_KILLS") ? 1 : strstr(label, "_HEADSHOT") ? 2 : strstr(label, "_REVIVES") ? 3 : strstr(label, "_ACCURACY") ? 4 : 0;
+    for (int p = 0; p < 2 && what; p++) {
+      const char* s = cell(row, you + p);
+      char* end = nullptr;
+      const long v = s ? strtol(s, &end, 10) : 0;
+      if (!s || !*s || end == s || strcmp(end, what == 4 ? "%" : "") || v < 0) continue;
+      if (what == 1) stats[p].kills = int(v);
+      if (what == 2) stats[p].heads = int(v);
+      if (what == 3) stats[p].revives = int(v);
+      if (what == 4) stats[p].hits = int(v), stats[p].shots = 100;
+    }
+  }
+}
 // Two rows, columns under each other; the better number is green. top: of the first row, in 720 lines.
-template <class Rect, class Text, class Width> void stats_draw(float w, float k, float top, Rect rect, Text text, Width width) {
+template <class Rect, class Text, class Width> void stats_draw(const Stats stats[2], float w, float k, float top, Rect rect, Text text, Width width) {
   const float white[4] = {1, 1, 1, 0.95f}, green[4] = {0.62f, 0.95f, 0.5f, 1}, grey[4] = {0.72f, 0.74f, 0.7f, 1}, back[4] = {0, 0, 0, 0.6f};
   static const char* const names[5] = {"KILLS", "HEADSHOTS", "ACCURACY", "REVIVES", "TIMES DOWN"};
-  const float size = 0.36f * k, step = 148 * k, left = (w - (120 * k + 5 * step)) / 2;
-  rect(left - 14 * k, top * k - 21 * k, 120 * k + 5 * step + 28 * k, 82 * k, back);
+  const float down = k;  // on a narrow screen it is only narrower
+  if (w < 1010 * k) k = w / 1010;
+  const float size = 0.5f * k, step = 162 * k, first = 160 * k, left = (w - (first + 5 * step)) / 2;
+  top *= down / k;
+  rect(left - 14 * k, top * k - 24 * k, first + 5 * step + 28 * k, 94 * k, back);
   int v[2][5];
   for (int p = 0; p < 2; p++) {
-    const Stats& s = g_stats[p];
-    const int part = s.shots > 0 ? s.hits * 100 / s.shots : 0;
+    const Stats& s = stats[p];
+    const int part = s.shots > 0 ? s.hits * 100 / s.shots : -1;  // -1: none counted, as at a turret
     const int all[5] = {s.kills, s.heads, part > 100 ? 100 : part, s.revives, s.downs};
     memcpy(v[p], all, sizeof all);
   }
   for (int c = 0; c < 5; c++) {
-    const float mid = left + 120 * k + step * (float(c) + 0.5f);
-    text(names[c], mid - width(names[c], size * 0.85f) / 2, top * k, size * 0.85f, grey);
+    const float mid = left + first + step * (float(c) + 0.5f);
+    text(names[c], mid - width(names[c], size * 0.8f) / 2, top * k, size * 0.8f, grey);
     for (int p = 0; p < 2; p++) {
       char s[16];
-      snprintf(s, sizeof s, c == 2 ? "%d%%" : "%d", v[p][c]);
+      snprintf(s, sizeof s, v[p][c] < 0 ? "-" : c == 2 ? "%d%%" : "%d", v[p][c]);
       const bool better = c == 4 ? v[p][c] < v[1 - p][c] : v[p][c] > v[1 - p][c];
-      text(s, mid - width(s, size) / 2, (top + 25 + 25 * float(p)) * k, size, better ? green : white);
+      text(s, mid - width(s, size) / 2, (top + 30 + 29 * float(p)) * k, size, better ? green : white);
     }
   }
-  for (int p = 0; p < 2; p++) text(p ? "PLAYER 2" : "PLAYER 1", left, (top + 25 + 25 * float(p)) * k, size, white);
+  for (int p = 0; p < 2; p++) text(p ? "PLAYER 2" : "PLAYER 1", left, (top + 30 + 29 * float(p)) * k, size, white);
 }
 using DamageFn_t = uint64_t(__fastcall*)(uintptr_t, uintptr_t, uintptr_t, const float*, const float*, int, unsigned, int, uint32_t, uint8_t, int, unsigned, unsigned);
 DamageFn_t g_origDamage = nullptr;
@@ -3596,8 +3624,10 @@ uint64_t __fastcall hook_damage_done(uintptr_t target, uintptr_t inflictor, uint
   const int player = !g_local || !target ? -1 : attacker == first ? 0 : attacker == first + 0x2a0 ? 1 : -1;
   const int before = player >= 0 ? mem(target, 0x16c) : 0;
   const bool enemy = player >= 0 && target > first + 0x2a0 && team(target) && team(target) != team(attacker);  // asked before: the dead lose their side
+  const uintptr_t client = player >= 0 ? *reinterpret_cast<uintptr_t*>(attacker + 0x120) : 0;
+  const bool mounted = client && (mem(client, 0xac) & 0x1800);
   const uint64_t r = g_origDamage(target, inflictor, attacker, dir, point, damage, flags, mod, weapon, alt, hitLoc, a, b);
-  if (player >= 0) stats_hit(player, enemy, before, mem(target, 0x16c), hitLoc, mod, at<int>(0x14252b62c));
+  if (player >= 0) stats_hit(player, enemy, before, mem(target, 0x16c), hitLoc, mod, at<int>(0x14252b62c), mounted);
   return r;
 }
 using ClipKey_t = unsigned long long (*)(unsigned weapon, char alt);
@@ -3609,7 +3639,7 @@ void rumble_frame() {  // once per picture
     const bool down[2] = {at<int>(both + 4) == 5 || at<int>(both + 0x160) <= 0, at<int>(two + 4) == 5 || at<int>(two + 0x160) <= 0};
     const bool busy[2] = {!(at<int>(both + 0x330) & 0xff), !(at<int>(two + 0x330) & 0xff)};
     const float place[2][3] = {{at<float>(both + 0x1c), at<float>(both + 0x20), at<float>(both + 0x24)}, {at<float>(two + 0x1c), at<float>(two + 0x20), at<float>(two + 0x24)}};
-    stats_frame(at<int>(0x14052a074), down, busy, place, !strstr(raw_top_menu(), "eog_summary"));
+    stats_frame(at<int>(0x14052a074), down, busy, place, !end_page_up());
   }
   if (!g_local || !both || at<int>(0x1406e2558) != 6 || game_menu_up() || g_pauseOurs || g_menu.open) return rumble_quiet();
   const int time = at<int>(0x14052a074);
@@ -4561,7 +4591,8 @@ void even_units(float* p) {
 }
 void half_placement(uint8_t* out, int player, bool own = false, bool sized = true) {  // own: drawn inside the view of the half, which starts at its corner
   const Half r = half_of(player);
-  const float big = sized ? float(g_hudSize) / 100.f : 1.f, size = float(vid_h()) / 720.f * big;
+  const float big = sized ? float(g_hudSize) / 100.f : side_by_side() ? 1.5f : 1.2f, size =  // not sized: a shop, which has room to be larger
+      float(vid_h()) / 720.f * big;
   float *safe[4], was[4];
   for (int i = 0; i < 4; i++) {
     static const uintptr_t dvars[4] = {0x1407172a0, 0x1407172a8, 0x1407172b0, 0x1407172b8};  // horizontal, vertical, x2
@@ -4726,8 +4757,11 @@ void hud_rect(float x, float y, float w, float h, const float* rgba) {
 }
 
 void* hud_font() {
+  // Asked for anew in every picture: after a change of the resolution the game loads its fonts again, and at the old place there was another,
+  // much smaller one. All our texts were tiny then.
   static void* font = nullptr;
-  if (!font) font = reinterpret_cast<FindAsset_t>(va(0x1400a5a20))(0x18, "fonts/hudbigfont", 0);
+  static DWORD at0 = 0;
+  if (const DWORD now = GetTickCount(); !font || now != at0) font = reinterpret_cast<FindAsset_t>(va(0x1400a5a20))(0x18, "fonts/hudbigfont", 0), at0 = now;
   return font ? font : at<void*>(0x14064fe38);
 }
 
@@ -4756,6 +4790,10 @@ void weapon_label(int w, char* out, size_t n) {
 float hud_width(const char* s, float scale) {
   using TextWidth_t = int (*)(const char*, int, void*, int);
   return float(reinterpret_cast<TextWidth_t>(va(0x1401b80f0))(s, 0, hud_font(), 0)) * scale;
+}
+float fit_text(const char* s, float scale, float room) {  // this size, or as large as there is room for
+  const float w = hud_width(s, scale);
+  return w > room && w > 0 ? scale * room / w : scale;
 }
 
 // Player 2's "press X to ..." prompt (the game's own is CG_DrawCursorhint near 0x14004fc84, for player 1 only). The
@@ -5073,7 +5111,8 @@ const void* glyph_like() { return at<void*>(0x14064fe88); }
 void glyph_quad(float x, float y, float w, float h, const float* c, void* material) {
   reinterpret_cast<DrawPic_t>(va(0x1401d2090))(x, y, w, h, 0, 0, 1, 1, c, material);
 }
-bool glyph_pad_ps() { return (g_half ? p2_kind() : p1_kind()) == 1; }
+extern bool g_inView, g_halfP1;
+bool glyph_pad_ps() { return (g_half && !g_halfP1 ? p2_kind() : p1_kind()) == 1; }
 // Where the font draws its capitals, from the line and at text scale 1: middle and height (glyph: +3 top, +6 height).
 void capital_place(void* font, float* middle, float* height) {
   const uintptr_t glyph = at<uintptr_t>(reinterpret_cast<uintptr_t>(font) + 0x20) + ('B' - 0x20) * 0x18;
@@ -5972,6 +6011,15 @@ char g_shotPath[MAX_PATH] = "";
 volatile bool g_shotWanted = false;
 using Present_t = HRESULT(WINAPI*)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*);
 Present_t g_origPresent = nullptr;
+uintptr_t *g_shotSlot[2] = {}, g_shotWas[2] = {};  // where the two hooks are, only while a picture is wanted
+uintptr_t slot_put(uintptr_t* slot, uintptr_t to) {
+  const uintptr_t was = *slot;
+  DWORD old;
+  VirtualProtect(slot, sizeof *slot, PAGE_EXECUTE_READWRITE, &old);
+  *slot = to;
+  VirtualProtect(slot, sizeof *slot, old, &old);
+  return was;
+}
 bool shot_save(IDirect3DDevice9* device) {
   IDirect3DSurface9 *back = nullptr, *small = nullptr, *mem = nullptr;
   D3DSURFACE_DESC d{};
@@ -5998,8 +6046,15 @@ bool shot_save(IDirect3DDevice9* device) {
   if (back) back->Release();
   return ok;
 }
+// Out again after each picture: Steam's overlay hooks the same functions anew after "vid_restart", and then they called each other without end.
+void shot_done(uintptr_t hook, int i) {
+  g_shotWanted = false;
+  if (g_shotSlot[i] && *g_shotSlot[i] == hook) slot_put(g_shotSlot[i], g_shotWas[i]);
+  g_shotSlot[i] = nullptr;
+}
 HRESULT WINAPI hook_present(IDirect3DDevice9* device, const RECT* a, const RECT* b, HWND c, const RGNDATA* d) {
-  if (g_shotWanted) logf("shot %s", shot_save(device) ? "saved" : "FAILED"), g_shotWanted = false;
+  if (g_shotWanted) logf("shot %s", shot_save(device) ? "saved" : "FAILED");
+  shot_done(reinterpret_cast<uintptr_t>(hook_present), 0);
   return g_origPresent(device, a, b, c, d);
 }
 using ChainPresent_t = HRESULT(WINAPI*)(IDirect3DSwapChain9*, const RECT*, const RECT*, HWND, const RGNDATA*, DWORD);
@@ -6008,33 +6063,28 @@ HRESULT WINAPI hook_chain_present(IDirect3DSwapChain9* chain, const RECT* a, con
   IDirect3DDevice9* device = nullptr;
   if (g_shotWanted && SUCCEEDED(chain->GetDevice(&device))) {
     logf("shot %s", shot_save(device) ? "saved" : "FAILED");
-    g_shotWanted = false;
     device->Release();
   }
+  shot_done(reinterpret_cast<uintptr_t>(hook_chain_present), 1);
   return g_origChainPresent(chain, a, b, c, d, flags);
 }
 void shot(const char* path) {
-  if (!g_origPresent) {
-    auto device = *reinterpret_cast<IDirect3DDevice9**>(at<uintptr_t>(0x14040ec20) + 0x110);
-    IDirect3DSwapChain9* chain = nullptr;
-    if (!device || FAILED(device->GetSwapChain(0, &chain))) return logf("shot: FAILED");
-    auto put = [](void* object, int n, void* hook) {
-      uintptr_t* slot = *reinterpret_cast<uintptr_t**>(object) + n;
-      const uintptr_t was = *slot;
-      DWORD old;
-      VirtualProtect(slot, sizeof *slot, PAGE_EXECUTE_READWRITE, &old);
-      *slot = reinterpret_cast<uintptr_t>(hook);
-      VirtualProtect(slot, sizeof *slot, old, &old);
-      return was;
-    };
-    g_origChainPresent = reinterpret_cast<ChainPresent_t>((*reinterpret_cast<uintptr_t**>(chain))[3]);  // before the hook can run
-    g_origPresent = reinterpret_cast<Present_t>((*reinterpret_cast<uintptr_t**>(device))[17]);
-    put(chain, 3, reinterpret_cast<void*>(hook_chain_present));
-    put(device, 17, reinterpret_cast<void*>(hook_present));
-    chain->Release();
-  }
+  auto device = *reinterpret_cast<IDirect3DDevice9**>(at<uintptr_t>(0x14040ec20) + 0x110);
+  IDirect3DSwapChain9* chain = nullptr;
+  if (!device || FAILED(device->GetSwapChain(0, &chain))) return logf("shot: FAILED");
+  uintptr_t* const slots[2] = {*reinterpret_cast<uintptr_t**>(device) + 17, *reinterpret_cast<uintptr_t**>(chain) + 3};
+  chain->Release();
   snprintf(g_shotPath, sizeof g_shotPath, "%s", path);
   g_shotWanted = true;
+  const uintptr_t hooks[2] = {reinterpret_cast<uintptr_t>(hook_present), reinterpret_cast<uintptr_t>(hook_chain_present)};
+  for (int i = 0; i < 2; i++) {
+    if (*slots[i] == hooks[i]) continue;
+    g_shotWas[i] = *slots[i];  // before the hook can run
+    if (i) g_origChainPresent = reinterpret_cast<ChainPresent_t>(g_shotWas[i]);
+    else g_origPresent = reinterpret_cast<Present_t>(g_shotWas[i]);
+    g_shotSlot[i] = slots[i];
+    slot_put(slots[i], hooks[i]);
+  }
 }
 #endif
 void hook_before_reset() {  // 0x1401b9d00, called before the game resets the graphics device: nothing of ours may be left
@@ -6344,34 +6394,39 @@ void draw_p1_fov() {
              button_mark("Y", ps), g_assist[0] ? "on" : "off", button_mark("X", ps), g_invert[0] ? "on" : "off", button_mark("LT", ps), button_mark("RT", ps), g_fov[0],
              button_mark("LS", ps), button_mark("RS", ps), g_hudSize, button_mark(ps ? "CREATE" : "BACK", ps), g_rumble[0] ? "on" : "off");
   else snprintf(s, sizeof s, "PLAYER 1:  LEFT / RIGHT ARROW  FIELD OF VIEW %d", g_fov[0]);
-  const Half r = half_of(1);
+  extern bool g_inView;
+  Half r = half_of(1);
+  if (g_inView) r.x = r.y = 0;
   const float y = fov_preview() ? float(r.y + r.h) - 44 * k : 660 * k;  // then in their own half
   g_ox = fov_preview() ? float(r.x) : 0;
-  hud_rect(30 * k, y, hud_width(s, 0.36f * k) + 28 * k, 36 * k, back);
-  hud_text(s, 44 * k, y + 25 * k, 0.36f * k, white);
-  if (pad && !brief) {
+  const float size = fit_text(s, 0.48f * k, (brief ? float(r.w) : float(vid_w())) - 88 * k);
+  hud_rect(30 * k, y, hud_width(s, size) + 28 * k, 38 * k, back);
+  hud_text(s, 44 * k, line_in(y, 38 * k, size), size, white);
+  if (pad && !brief) {  // beside the map, which stood half behind it
+    const float x = (float(vid_w()) - 1280 * k) / 2 + 430 * k, y2 = y - 42 * k;
     snprintf(s, sizeof s, "%s sticks %s    %s buttons %s", button_mark("D-PAD LEFT", ps), kSticks[g_sticks[0]], button_mark("D-PAD RIGHT", ps), kButtons[g_buttons[0]]);
-    hud_rect(30 * k, y - 40 * k, hud_width(s, 0.36f * k) + 28 * k, 36 * k, back);
-    hud_text(s, 44 * k, y - 15 * k, 0.36f * k, white);
+    const float size2 = fit_text(s, 0.48f * k, 600 * k);
+    hud_rect(x, y2, hud_width(s, size2) + 28 * k, 38 * k, back);
+    hud_text(s, x + 14 * k, line_in(y2, 38 * k, size2), size2, white);
   }
   g_ox = 0;
 }
 void draw_p2_menu() {
   if (!g_menu.open) return;
   const Half r1 = half_of(1), r2 = half_of(2);
-  const float k = hud_k(), y0 = float(r2.y) + (side_by_side() ? float(r2.h) / 4 : 0.f);
+  const float k = hud_k() * (side_by_side() ? 1.35f : 1.f), y0 = float(r2.y) + (float(r2.h) - 360 * k) / 2;  // beside each other there is room for it
   const float dim[4] = {0, 0, 0, 0.6f}, white[4] = {1, 1, 1, 1}, grey[4] = {0.65f, 0.65f, 0.65f, 1};
   const float bar[4] = {1, 1, 1, 0.16f}, hint[4] = {0.8f, 0.8f, 0.8f, 0.8f};
   hud_rect(float(r2.x), float(r2.y), float(r2.w), float(r2.h), dim);
-  const float w = float(vid_w()) * 0.32f, x = float(r2.x) + (float(r2.w) - w) / 2;
-  hud_text("PLAYER 2 - PAUSED", x, y0 + 46 * k, 0.55f * k, white);
+  const float wide0 = 420 * k, w = wide0 > float(r2.w) * 0.9f ? float(r2.w) * 0.9f : wide0, x = float(r2.x) + (float(r2.w) - w) / 2, size = 0.48f * k;
+  hud_text("PLAYER 2 - PAUSED", x, y0 + 46 * k, 0.6f * k, white);
   static const char* const names[M_COUNT] = {"RESUME", "LOOK SENSITIVITY", "INVERT LOOK", "AIM ASSIST", "STICKS", "BUTTONS", "FIELD OF VIEW", "HUD SIZE (BOTH)", "RUMBLE", "RESTART MISSION", "QUIT MISSION"};
   for (int i = 0; i < M_COUNT; i++) {
     const float y = y0 + (76 + 24 * i) * k;
     const bool sel = i == g_menu.item;
-    if (sel) hud_rect(x - 10 * k, y - (line_in(0, 24, 0.38f)) * k, w + 20 * k, 24 * k, bar);
+    if (sel) hud_rect(x - 10 * k, y - line_in(0, 24 * k, size), w + 20 * k, 24 * k, bar);
     const bool ask = sel && g_menu.confirm;
-    hud_text(ask ? (i == M_QUIT ? "QUIT FOR BOTH PLAYERS?" : "RESTART FOR BOTH PLAYERS?") : names[i], x, y, 0.38f * k,
+    hud_text(ask ? (i == M_QUIT ? "QUIT FOR BOTH PLAYERS?" : "RESTART FOR BOTH PLAYERS?") : names[i], x, y, size,
              sel ? white : grey);
     char v[24] = "";
     if (i == M_STICKS) snprintf(v, sizeof v, "%s", kSticks[g_sticks[1]]);
@@ -6383,16 +6438,18 @@ void draw_p2_menu() {
     if (i == M_INVERT) snprintf(v, sizeof v, "%s", g_invert[1] ? "ON" : "OFF");
     if (i == M_ASSIST) snprintf(v, sizeof v, "%s", g_assist[1] ? "ON" : "OFF");
     if (v[0]) {  // short ones in a column, long ones up to the same right edge
-      const float right = x + w + 6 * k, wide = hud_width(v, 0.38f * k);
-      hud_text(v, wide > 56 * k ? right - wide : x + w - 50 * k, y, 0.38f * k, sel ? white : grey);
+      const float right = x + w, wide = hud_width(v, size);
+      hud_text(v, wide > 56 * k ? right - wide : right - 56 * k, y, size, sel ? white : grey);
     }
   }
   const int ps = p2_kind();
   char h[64];
   snprintf(h, sizeof h, g_menu.confirm ? "%s YES    %s NO" : "%s SELECT    %s BACK", button_mark("A", ps), button_mark("B", ps));
-  hud_text(g_p2.connected ? h : "CONNECT A CONTROLLER (PLAYER 1: PAUSE AND RESUME TO GO ON WITHOUT)", x, y0 + 346 * k, 0.28f * k, hint);
+  const char* const below = g_p2.connected ? h : "CONNECT A CONTROLLER (PLAYER 1: PAUSE AND RESUME TO GO ON WITHOUT)";
+  hud_text(below, x, y0 + 347 * k, fit_text(below, 0.42f * k, w), hint);
   const char* const told = "PLAYER 2 PAUSED THE GAME";
-  hud_text(told, float(r1.x) + (float(r1.w) - hud_width(told, 0.32f * k)) / 2, side_by_side() ? float(r1.y) + float(r1.h) / 2 : float(r1.y + r1.h) - 24 * k, 0.32f * k, white);
+  const float big = fit_text(told, 0.45f * k, float(r1.w) * 0.6f);
+  hud_text(told, float(r1.x) + (float(r1.w) - hud_width(told, big)) / 2, side_by_side() ? float(r1.y) + float(r1.h) / 2 : float(r1.y + r1.h) - 24 * k, big, white);
 }
 
 // What people say, for both players: at the bottom of the whole screen and in the size of the normal game, not small in
@@ -6400,8 +6457,33 @@ void draw_p2_menu() {
 int g_subtitleWidth = 0;  // the game's own, put back afterwards
 uintptr_t g_subtitleSetting = 0x14062cf60;  // for wide screens; up to 4:3 the game uses another one, 0x14062cf58 (0x14004cc10)
 void stats_screen() {
-  if (g_local && at<int>(0x1406e2558) == 6 && strstr(raw_top_menu(), "eog_summary"))
-    stats_draw(float(vid_w()), hud_k(), 60, hud_rect, [](const char* s, float x, float y, float size, const float* c) { hud_text(s, x, y, size, c); }, hud_width);
+  static bool was = false;
+  const bool on = g_local && at<int>(0x1406e2558) == 6 && strstr(raw_top_menu(), "eog_summary");
+  if (on) {
+    Stats all[2];
+    memcpy(all, g_stats, sizeof all);
+    stats_of_summary(all, [](int row, int column) {
+      char name[40];
+      snprintf(name, sizeof name, "ui_eog_r%dc%d_player1", row, column);
+      return dvar_string(name);
+    });
+    for (int p = 0; p < 2 && !was; p++)
+      logf("end of the mission, player %d: kills %d (counted %d), heads %d, hits %d of %d, revives %d, down %d", p + 1, all[p].kills, g_stats[p].kills, all[p].heads, all[p].hits, all[p].shots, all[p].revives, all[p].downs);
+#ifdef MW3SS_TEST
+    for (int row = 1; row <= 9 && !was; row++) {
+      char line[200] = "";
+      for (int c = 1; c <= 4; c++) {
+        char name[40];
+        snprintf(name, sizeof name, "ui_eog_r%dc%d_player1", row, c);
+        const char* s = dvar_string(name);
+        snprintf(line + strlen(line), sizeof line - strlen(line), "%.40s | ", s ? s : "-");
+      }
+      logf("summary %d: %s", row, line);
+    }
+#endif
+    stats_draw(all, float(vid_w()), hud_k(), 58, hud_rect, [](const char* s, float x, float y, float size, const float* c) { hud_text(s, x, y, size, c); }, hud_width);
+  }
+  was = on;
 }
 void draw_subtitles() {
   if ((!g_local || !g_split) && g_subtitleWidth) {  // also in player 1's pause menu: changing an option there saves all settings
@@ -7070,6 +7152,21 @@ const char* top_menu() {
   return name ? name : "";
 }
 
+// The end of a mission: its summary, or a window over it. The one about new stars has a name of its own ("eog_notify_newstars_player1"): the
+// summary was no longer the menu on top, the screen was split again, and both stood in player 1's half, on the right partly outside the screen.
+bool end_pages(uintptr_t menus, int n) {  // the open menus, the one on top last
+  for (int i = 0; i < n && i < 16; i++) {
+    const uintptr_t m = *reinterpret_cast<const uintptr_t*>(menus + uintptr_t(i) * 8);
+    const char* name = m ? *reinterpret_cast<const char* const*>(m + 8) : nullptr;
+    if (name && strstr(name, "eog_")) return true;
+  }
+  return false;
+}
+// All the others, too (settings, "really restart?", errors): they are made for the whole screen, and only the shops are fitted into a half.
+// "pregame" is an empty one while a mission begins.
+bool whole_screen_menu(const char* top) { return top[0] && !strstr(top, "armory") && strcmp(top, "pregame"); }
+bool end_page_up() { return game_menu_up() && end_pages(va(0x142605050 + 0x1440), at<int>(0x142605050 + 0x14c0)); }
+
 void full_menu_frame(bool inGame) {
   static char last[64] = "";
   const char* top = inGame ? top_menu() : "";
@@ -7077,7 +7174,7 @@ void full_menu_frame(bool inGame) {
     snprintf(last, sizeof last, "%s", top);
     if (top[0]) logf("game menu: %s", top);
   }
-  const bool full = inGame && ((g_p1Menu && !fov_preview()) || strstr(top, "eog_summary"));
+  const bool full = inGame && !fov_preview() && (g_p1Menu || end_page_up() || whole_screen_menu(top));
   if (full && g_split) {
     g_menuFull = g_splitMode;
     set_split(0);
@@ -7148,6 +7245,19 @@ unsigned __fastcall hook_pdata_set(DataRef* ref, uintptr_t* buffer, void* change
 #endif
   }
   return reinterpret_cast<SetInt_t>(va(0x1402c1890))(ref, buffer, changed, value);
+}
+
+// The stars in the window at the end of a mission. In co-op the menus ask the party of the online lobby for the difficulties a player has completed;
+// here there is none, the answer was empty, and the window showed 0 of 3 stars. In split screen it is player 1's profile, as the game reads it outside co-op.
+bool __fastcall hook_party_has(int player) {  // 0x14028ce5d
+  if (g_local) return true;
+  return reinterpret_cast<bool(__fastcall*)(int)>(va(0x140087780))(player);
+}
+const char* __fastcall hook_party_stars(int player) {  // 0x14028ce68: a digit for each mission
+  if (!g_local) return reinterpret_cast<const char*(__fastcall*)(int)>(va(0x140087440))(player);
+  struct Value { uint64_t type; const char* text; } value{};
+  const auto* const v = reinterpret_cast<const Value*(__fastcall*)(Value*, int, const char*)>(va(0x140089730))(&value, 0, "missionsohighestdifficulty");
+  return v->text;
 }
 
 // Player 1's menus read this PC's copy: boosted only while one of their shop menus draws or handles a key.
@@ -7429,7 +7539,7 @@ void __fastcall hook_apply_rect(float* place, float* x, float* y, float* w, floa
   if (*w > float(g_half->w) * 0.8f) {  // a dimming background larger than the half: keep it out of the other one
     if (*y < top) *h -= top - *y, *y = top;
     if (*x < left) *w -= left - *x, *x = left;
-    if (side_by_side() && *x + *w > right) *w = right - *x;
+    if ((side_by_side() || classic()) && *x + *w > right) *w = right - *x;
     if (!side_by_side() && *h > float(g_half->h) * 0.8f && *y + *h > bottom) *h = bottom - *y;
   }
 }
@@ -7582,6 +7692,9 @@ void __fastcall hook_menu_cursor(const float* place, float x, float y, float w, 
   if (!g_arrowLater) draw_arrow();
 }
 
+// In a mission the game draws player 1's menus inside their view, which starts at its own corner: moved into the half once more they were
+// off the screen when player 1 has the right or the lower one (the shops, and the row about the field of view).
+bool g_inView = false, g_halfP1 = false;
 void hook_ui_refresh(int lc) {  // calls of 0x14029d170 by the game: player 1's menus
   auto draw = reinterpret_cast<IntFn_t>(va(0x14029d170));
   if (g_inP2Ui || !strstr(raw_top_menu(), "armory")) return draw(lc);
@@ -7592,19 +7705,26 @@ void hook_ui_refresh(int lc) {  // calls of 0x14029d170 by the game: player 1's 
     g_shopText = 0;
     return;
   }
-  static uint8_t saved[3][0x70], half[0x70];  // player 1's shop fits in the top half
+  static uint8_t saved[3][0x70], half[0x70];
   const uintptr_t places[3] = {0x140717330, 0x1407173a0, 0x1407172c0};
-  half_placement(half, 1, false, false);
-  const Half r = half_of(1);
-  if (r.x || r.y) g_half = &r;
+  half_placement(half, 1, g_inView, false);
+  Half r = half_of(1);
+  if (g_inView) r.x = r.y = 0;
+  g_half = &r, g_halfP1 = true;
   for (int i = 0; i < 3; i++) {
     memcpy(saved[i], reinterpret_cast<void*>(va(places[i])), 0x70);
     memcpy(reinterpret_cast<void*>(va(places[i])), half, 0x70);
   }
   draw(lc);
-  g_half = nullptr;
+  g_half = nullptr, g_halfP1 = false;
   g_shopText = 0;
   for (int i = 0; i < 3; i++) memcpy(reinterpret_cast<void*>(va(places[i])), saved[i], 0x70);
+}
+
+void hook_ui_refresh_view(int lc) {  // 0x1400837a8: right after player 1's view, before the game goes back to the whole screen (0x1400837fb)
+  g_inView = g_split != 0;
+  hook_ui_refresh(lc);
+  g_inView = false;
 }
 
 // X on player 1's controller shares money in a shop, as for player 2. If the controller part already sent the key
@@ -8202,25 +8322,26 @@ void lobby_draw() {  // under the picture of the map
   char s[200];
   float y = 438;
   // the two players
-  for (int p = 0; p < 2; p++) {
+  for (int p = 0; p < 2; p++) {  // left who it is, right what they do next, and under it a second button
     const bool here = p == 0 || g_p2.connected;
-    box(x0, y, w0, 40, card);
-    box(x0, y, 4, 40, l.ready[p] ? green : here ? bar : red);
+    box(x0, y, w0, 47, card);
+    box(x0, y, 4, 47, l.ready[p] ? green : here ? bar : red);
     snprintf(s, sizeof s, "PLAYER %d", p + 1);
-    text(s, x0 + 14, y + 18, 0.4f, white);
+    text(s, x0 + 14, y + 20, 0.42f, white);
     const char* device = p == 0 ? (pad1 && g_p1Slot >= 0 ? pad_name(g_p1Slot) : pad1 ? "Xbox controller" : "Keyboard and mouse") : !here ? "Connect a controller" : g_p2.fake ? "Xbox controller" : pad_name(g_p2.index < 0 ? g_p2Raw : g_p2.index);
-    text(device, x0 + 14, y + 35, 0.31f, here ? grey : red);
-    if (p == 1 && here && l.chosen && lobby_row_used(LR_SKILL) && !l.bothSince) {  // under the name of the pad there is room beside it
-      snprintf(s, sizeof s, "%s Difficulty", button_mark("X", ps2));
-      right(s, x0 + 234, y + 35, 0.31f, grey);
-    }
-    if (l.ready[p]) right("READY", x0 + w0 - 12, line_in(y, 40, 0.46f), 0.46f, green);
-    else if (p == 0) right(l.chosen ? "Not ready" : "Choosing", x0 + w0 - 12, line_in(y, 40, 0.36f), 0.36f, grey);
+    text(device, x0 + 14, y + 39, fit_text(device, 0.35f, 160), here ? grey : red);
+    char second[100] = "";
+    if (p == 0 && !l.bothSince && can_swap()) snprintf(second, sizeof second, "%s Swap controllers", button_mark("Y", pad_kind(g_p1Slot)));
+    if (p == 1 && here && l.chosen && lobby_row_used(LR_SKILL) && !l.bothSince) snprintf(second, sizeof second, "%s Difficulty", button_mark("X", ps2));
+    const float high = second[0] ? 26.f : 47.f;
+    if (second[0]) right(second, x0 + w0 - 12, line_in(y + 25, 21, 0.36f), 0.36f, grey);
+    if (l.ready[p]) right("READY", x0 + w0 - 12, line_in(y, high, 0.5f), 0.5f, green);
+    else if (p == 0) right(l.chosen ? "Not ready" : "Choosing", x0 + w0 - 12, line_in(y, high, 0.4f), 0.4f, grey);
     else if (here) {
       snprintf(s, sizeof s, "Press %s when ready", button_mark("A", ps2));
-      right(s, x0 + w0 - 12, line_in(y, 40, 0.36f), 0.36f, white);
+      right(s, x0 + w0 - 12, line_in(y, high, 0.46f), 0.46f, white);
     }
-    y += 44;
+    y += 50;
   }
   // what player 1 sets up
   if (l.bothSince) {
@@ -8232,7 +8353,7 @@ void lobby_draw() {  // under the picture of the map
     static const char* const skills[] = {"", "REGULAR", "HARDENED", "VETERAN"}, *const places[] = {"TOP", "BOTTOM", "LEFT", "RIGHT", "CLASSIC, TOP", "CLASSIC, BOTTOM"};
     int rows = 0;
     for (int i = 0; i < LR_COUNT; i++) rows += lobby_row_used(i);
-    const float step = rows > 3 ? 27 : 30;
+    const float step = rows > 3 ? 24 : 28;
     for (int i = 0; i < LR_COUNT; i++) {
       if (!lobby_row_used(i)) continue;
       const bool on = i == l.row;
@@ -8244,10 +8365,12 @@ void lobby_draw() {  // under the picture of the map
       if (i == LR_SKILL) snprintf(s, sizeof s, "< P1 %s, P2 %s >", skills[lobby_skill(0)], skills[lobby_skill(1)]);
       if (i == LR_ROLE) snprintf(s, sizeof s, "< P1 %s, P2 %s >", l.chosen->role[l.role2 ? 1 : 0], l.chosen->role[l.role2 ? 0 : 1]);
       if (i == LR_PLACE) snprintf(s, sizeof s, "< %s >", places[g_place]);
-      if (i == LR_READY) text(s, x0 + 14, line_in(y, step - 2, 0.38f), 0.38f, on ? white : grey);
+      if (i == LR_READY) text(s, x0 + 14, line_in(y, step - 2, 0.43f), 0.43f, on ? white : grey);
       else {
-        text(i == LR_SKILL ? "DIFFICULTY" : i == LR_ROLE ? "ROLES" : "PLAYER 1'S HALF", x0 + 14, line_in(y, step - 2, 0.35f), 0.35f, on ? white : grey);
-        right(s, x0 + w0 - 12, line_in(y, step - 2, 0.33f), 0.33f, on ? white : grey);
+        const char* const name = i == LR_SKILL ? "DIFFICULTY" : i == LR_ROLE ? "ROLES" : "PLAYER 1'S HALF";
+        text(name, x0 + 14, line_in(y, step - 2, 0.4f), 0.4f, on ? white : grey);
+        const float value = fit_text(s, 0.4f, w0 - 40 - hud_width(name, 0.4f));
+        right(s, x0 + w0 - 12, line_in(y, step - 2, value), value, on ? white : grey);
       }
       y += step;
     }
@@ -8255,10 +8378,6 @@ void lobby_draw() {  // under the picture of the map
   if (!l.bothSince && (!pad1 || !g_p2.connected) && steam_hides_pad()) {
     text("Steam turns a controller into a keyboard. In Steam, open the", x0 + 14, y + 18, 0.28f, red);
     text("game's controller layout and choose the template GAMEPAD.", x0 + 14, y + 34, 0.28f, red);
-  }
-  if (!l.bothSince && can_swap()) {
-    snprintf(s, sizeof s, "%s SWAP CONTROLLERS", button_mark("Y", pad_kind(g_p1Slot)));
-    right(s, x0 + w0 - 12, y + 16, 0.28f, grey);
   }
 }
 
@@ -8313,8 +8432,9 @@ void hook_ui_draw() {  // 0x14008393c: 2D setup after the menus; draw the "playe
     const float k = hud_k(), H = float(vid_h()), W = float(vid_w()), c[4] = {1, 1, 1, 0.95f}, bg[4] = {0, 0, 0, 0.6f};
     char text[160];
     snprintf(text, sizeof text, "PLAYER 1: CONNECT A CONTROLLER  (PLAYER 2: %s TO GO ON WITHOUT)", button_mark("START", p2_kind()));
-    hud_rect(0, H - 40 * k, W, 40 * k, bg);
-    hud_text(text, (W - hud_width(text, 0.38f * k)) / 2, H - 13 * k, 0.38f * k, c);
+    const float size = fit_text(text, 0.52f * k, W - 60 * k);
+    hud_rect(0, H - 46 * k, W, 46 * k, bg);
+    hud_text(text, (W - hud_width(text, size)) / 2, line_in(H - 46 * k, 46 * k, size), size, c);
   }
   g_arrowLater = false;
   if (at<int>(0x1406e2558) > 1 || !g_xget) return draw_arrow();  // in a mission or loading one
@@ -8353,7 +8473,7 @@ void __fastcall hook_game_error(int kind, const char* text, uintptr_t a, uintptr
       p2_hud_data_back();
       at<int>(0x140514584) = 0;  // "we" are player 1 again
     }
-    g_half = nullptr;
+    g_half = nullptr, g_halfP1 = g_inView = false;
     g_ox = 0;
     g_shopText = 0;
   }
@@ -8366,12 +8486,13 @@ bool install_m5() {
   logf("game errors: %s", g_origError ? "ok" : "FAILED");
   logf("online check: %s", patch_call(0x1401f2010, 0x1401f2a50, reinterpret_cast<void*>(hook_online_check)) ? "ok" : "FAILED");
   for (const uintptr_t site : {0x1400837a8, 0x1400838c1, 0x140083917})
-    if (!patch_call(site, 0x14029d170, reinterpret_cast<void*>(hook_ui_refresh))) return false;
+    if (!patch_call(site, 0x14029d170, reinterpret_cast<void*>(site == 0x1400837a8 ? hook_ui_refresh_view : hook_ui_refresh))) return false;
   static const uint8_t key[] = {0x48, 0x89, 0x6c, 0x24, 0x10};
   g_origUiKey = reinterpret_cast<UiKey_t>(detour(0x14029baa0, key, sizeof key, reinterpret_cast<void*>(hook_ui_key), &g_origUiKey));
   if (!g_origUiKey || !patch_call(0x140155b9b, 0x1402c0bd0, reinterpret_cast<void*>(hook_pdata_get)) ||
       !patch_call(0x140155d54, 0x1402c1890, reinterpret_cast<void*>(hook_pdata_set)))
     return false;
+  if (!patch_call(0x14028ce5d, 0x140087780, reinterpret_cast<void*>(hook_party_has)) || !patch_call(0x14028ce68, 0x140087440, reinterpret_cast<void*>(hook_party_stars))) return false;
   static const uint8_t paint[] = {0x48, 0x89, 0x5c, 0x24, 0x20, 0x57};
   g_origMenuPaint = reinterpret_cast<MenuPaint_t>(detour(0x1402abb70, paint, sizeof paint, reinterpret_cast<void*>(hook_menu_paint), &g_origMenuPaint));
   static const uint8_t text[] = {0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x6c, 0x24, 0x10}, width[] = {0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10};
@@ -8499,7 +8620,9 @@ void mod_command(char* line) {
     sscanf(arg, "%*d %d %d", &g_hurtBy, &g_hurtHow);
     g_hurt = atoi(arg) == 2 ? 2 : 1;
   } else if (!strcmp(line, "!stats")) {
+    if (void* const f = hud_font()) logf("font %s, %d high", *reinterpret_cast<const char* const*>(f), *reinterpret_cast<int*>(reinterpret_cast<uintptr_t>(f) + 8));
     for (int p = 0; p < 2; p++) logf("STATS %d: kills %d heads %d hits %d shots %d revives %d downs %d", p + 1, g_stats[p].kills, g_stats[p].heads, g_stats[p].hits, g_stats[p].shots, g_stats[p].revives, g_stats[p].downs);
+    pdata_dump(".round.");
   } else if (!strcmp(line, "!rumble") && arg) {
     g_rumbleLog = atoi(arg) != 0;
   } else if (!strcmp(line, "!sheet") && arg) {

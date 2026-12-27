@@ -1,5 +1,5 @@
 # draw-glyphs.ps1: draws all button pictures of the mod, assets\glyphs\<pad>\*.png, and an overview of them. They are our own: plain shapes,
-# nothing out of a game and no maker's symbols. A face button is one lit dot of four in a diamond, a direction one lit arm of a cross: the place
+# nothing out of a game and no maker's symbols. A face button is one lit button of four in a diamond, cylinders seen at an angle, a direction one lit arm of a cross with arrows: the place
 # says which one is meant, whatever is printed on the button. After it run tools/make-glyphs.sh, which puts them into the mod.
 #   powershell -ExecutionPolicy Bypass -File tools\draw-glyphs.ps1
 param([string]$to = (Join-Path $PSScriptRoot '..\assets\glyphs'))
@@ -33,20 +33,39 @@ function Save-Picture($name, $w, $h, $draw) {
   & $draw $g; $g.Dispose()
   $f = Join-Path $to $name; $null = New-Item -ItemType Directory -Force (Split-Path $f); $b.Save($f, [Drawing.Imaging.ImageFormat]::Png); $b.Dispose()
 }
-$at = @(64, 24), @(104, 64), @(64, 104), @(24, 64)  # up, right, down, left
-function Add-Diamond($g, $on) {
-  for ($i = 0; $i -lt 4; $i++) { if ($i -ne $on) { Add-Shape $g (New-Dot $at[$i][0] $at[$i][1] 16) $dark } }
-  Add-Shape $g (New-Dot $at[$on][0] $at[$on][1] 22) $lit
+$at = @(64, 24), @(101, 50), @(64, 76), @(27, 50)  # up, right, down, left: the diamond leans back, as a controller lies in the hands
+function New-Oval($x, $y, $rx, $ry) { $p = New-Object Drawing.Drawing2D.GraphicsPath; $p.AddEllipse($x - $rx, $y - $ry, 2 * $rx, 2 * $ry); , $p }
+function Add-Button($g, $x, $y, $rx, $high, $low, $side, $top) {  # a cylinder seen from the front and above, with its shadow: not to be taken for a D-pad, which is flat
+  $ry = $rx * 0.68; $foot = $y + $high
+  foreach ($i in 0..4) { $b = New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(55, 0, 0, 0)); $g.FillPath($b, (New-Oval ($x + 4) ($foot + 5) ($rx + 5 - 2 * $i) ($ry + 5 - 2 * $i))); $b.Dispose() }
+  $body = New-Object Drawing.Drawing2D.GraphicsPath
+  $body.AddArc($x - $rx, $y - $ry, 2 * $rx, 2 * $ry, 180, 180); $body.AddArc($x - $rx, $foot - $ry, 2 * $rx, 2 * $ry, 0, 180); $body.CloseFigure()
+  $pen = New-Object Drawing.Pen $edge, 7; $pen.LineJoin = $round; $g.DrawPath($pen, $body); $pen.Dispose()
+  $b = New-Object Drawing.Drawing2D.LinearGradientBrush (New-Object Drawing.PointF ($x - $rx - 1), 0), (New-Object Drawing.PointF ($x + $rx + 1), 0), (Get-Rgb 255 $low), (Get-Rgb 255 $low)
+  $mix = New-Object Drawing.Drawing2D.ColorBlend 3; $mix.Colors = (Get-Rgb 255 $low), (Get-Rgb 255 $side), (Get-Rgb 255 $low); $mix.Positions = 0, 0.35, 1; $b.InterpolationColors = $mix
+  $g.FillPath($b, $body); $b.Dispose()
+  $b = New-Object Drawing.SolidBrush (Get-Rgb 255 $top); $g.FillPath($b, (New-Oval $x $y $rx $ry)); $b.Dispose()
+  $pen = New-Object Drawing.Pen (Get-Rgb 255 $low), 2; $g.DrawPath($pen, (New-Oval $x $y ($rx - 1) ($ry - 1))); $pen.Dispose()
+}
+function Add-Diamond($g, $on) {  # from the back to the front. The lit one is lower the further back it is: nothing hides its side there, and it looked too tall
+  foreach ($i in 0, 3, 1, 2) {
+    if ($i -eq $on) { $high = (12, 15, 19, 15)[$i]; Add-Button $g $at[$i][0] ($at[$i][1] + 16 - $high) 22 $high 95 190 255 } else { Add-Button $g $at[$i][0] ($at[$i][1] + 3) 16.5 13 38 88 142 }
+  }
+}
+function Add-Arrow($g, $to, $fill) {  # on an arm of the cross, pointing outwards: a plus became a D-pad
+  $a = New-Poly @(@(64, 13), @(78, 32), @(50, 32)); $m = New-Object Drawing.Drawing2D.Matrix; $m.RotateAt(90 * $to, (New-Object Drawing.PointF 64, 64)); $a.Transform($m)
+  $b = New-Object Drawing.SolidBrush $fill; $g.FillPath($b, $a); $b.Dispose()
 }
 function Add-Cross($g, [int]$on) {
   $c = 20; $e = 58  # half the width of an arm, its reach
   $a = 64 - $c; $z = 64 + $c; $n = 64 - $e; $f = 64 + $e
   Add-Shape $g (New-Poly @(@($a, $n), @($z, $n), @($z, $a), @($f, $a), @($f, $z), @($z, $z), @($z, $f), @($a, $f), @($a, $z), @($n, $z), @($n, $a), @($a, $a))) $dark
-  if ($on -lt 0) { return }
+  foreach ($i in 0..3) { if ($i -ne $on) { Add-Arrow $g $i $(if ($on -lt 0) { $lit } else { Get-Rgb 255 175 }) } }
+  if ($on -lt 0) { $b = New-Object Drawing.SolidBrush (Get-Rgb 255 55); $g.FillPath($b, (New-Dot 64 64 12)); $b.Dispose(); return }  # the hollow in the middle
   $t = 64 - 10
   $arm = New-Poly @(@($a, $n), @($z, $n), @($z, ($a - 4)), @(64, $t), @($a, ($a - 4)))
   $m = New-Object Drawing.Drawing2D.Matrix; $m.RotateAt(90 * $on, (New-Object Drawing.PointF 64, 64)); $arm.Transform($m)
-  Add-Shape $g $arm $lit 5
+  Add-Shape $g $arm $lit 5; Add-Arrow $g $on (Get-Rgb 255 20)
 }
 function Add-Stick($g, $s) {  # moved: from above, with an arrow to each side
   foreach ($i in 0..3) {
@@ -69,7 +88,7 @@ function Add-Push($g, $s) {  # pushed in: from the side, with an arrow down onto
 foreach ($pad in 'xbox', 'ps3') {
   $face = if ($pad -eq 'xbox') { 'Y', 'B', 'A', 'X' } else { 'triangle', 'circle', 'cross', 'square' }
   for ($i = 0; $i -lt 4; $i++) {
-    Save-Picture "$pad\$($face[$i]).png" 128 128 { param($g) Add-Diamond $g $i }
+    Save-Picture "$pad\$($face[$i]).png" 128 124 { param($g) Add-Diamond $g $i }
     Save-Picture "$pad\dpad_$(('up', 'right', 'down', 'left')[$i]).png" 128 128 { param($g) Add-Cross $g $i }
   }
   Save-Picture "$pad\hud_dpad.png" 128 128 { param($g) Add-Cross $g -1 }

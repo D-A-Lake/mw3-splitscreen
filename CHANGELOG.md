@@ -1,5 +1,25 @@
 # Changes
 
+## v0.7.1 (2026-12-27)
+
+- Fixed: at the end of a mission the window about new stars, and the summary under it, stood in player 1's half and partly outside the screen when that was the right one.
+  Everything at the end of a mission has the whole screen now, for both players
+- Fixed: that window showed 0 of 3 stars, whatever the difficulty. The stars themselves were always saved, and the missions menu showed them
+- Fixed: the table of both players at the end had other numbers than the game's own summary (47 kills of player 2 instead of 59, accuracy 0 %). It takes them from the
+  summary now: the kills in missions, in Survival headshots, accuracy and revives, too. Shots of a mounted gun no longer count for the accuracy, and without any shot
+  counted there is a dash
+- Fixed: with player 1 in the right or lower half, their Survival shop and the row shown while they change the field of view were outside the screen, player 1's shop could
+  show the buttons of player 2's controller, and the dark background of a shop did not reach the edge
+- **Larger texts**, for a TV: the table at the end, player 2's pause menu, player 1's row in the pause menu, the shops, the lobby and the line about a lost controller.
+  The display in the mission has its own setting, as before: HUD size, 70 to 140, in the pause menu
+- **Clearer and larger button pictures**: the four round buttons are cylinders seen at an angle, the D-pad has arrows, also the one in the corner of the screen.
+  In texts the round buttons and the D-pad are about 40 % larger, the others a quarter
+- Lobby: "Press ... when ready" is larger and stands alone, the hints for the difficulty and for swapping the controllers are a line of their own on the players' cards.
+  In missions with roles the second one stood in the game's own line "Back"
+- Tried in the game with simulated players: shops, pause menus and the row for the field of view in all six layouts, the lobby, the end of a Survival match.
+  With two players: a mission to its end, with the new table. Not tried: the corrected stars in the window at the end, numbers above 0 in the table of Survival,
+  and the line about a lost controller in its new size
+
 ## v0.7.0 (2026-12-27)
 
 - **Stick and button layouts for each player**, in the pause menu, kept in mw3ss.cfg. Sticks: Default, Southpaw, Legacy, Legacy Southpaw, exactly as in the

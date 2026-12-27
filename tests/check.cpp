@@ -140,6 +140,42 @@ void check_pictures() {  // every button has a picture inside the mod, for each 
     }
   check(!missing && glyph_for('H', false) && glyph_for('H', true), "a picture for every button of all three kinds of pads");
 }
+void check_end_pages() {  // menus as the game has them: the name stands at +8
+  struct Menu { uint64_t first; const char* name; } sum{0, "coop_eog_summary"}, stars{0, "eog_notify_newstars_player1"}, ask{0, "popup_quit"}, pause{0, "pausedmenu"};
+  const Menu *a[] = {&sum}, *b[] = {&sum, &stars}, *c[] = {&sum, &ask}, *d[] = {&pause, &ask}, *e[] = {nullptr, &sum};
+  auto up = [](const Menu** m, int n) { return end_pages(reinterpret_cast<uintptr_t>(m), n); };
+  check(up(a, 1) && up(b, 2) && up(c, 2) && up(e, 2), "end of a mission: the summary and any window over it have the whole screen");
+  check(!up(d, 2) && !up(a, 0) && !up(a, -1), "other menus are no end of a mission");
+  check(whole_screen_menu("savegame_warning_arcade") && whole_screen_menu("pc_options_video_ingame") && !whole_screen_menu("survival_armory_weapon") && !whole_screen_menu("pregame") && !whole_screen_menu(""),
+        "menus over a mission have the whole screen, the shops their half");
+}
+void check_stats() {  // the numbers of the end screen
+  Stats s[2] = {{16, 0, 10, 70, 1, 2, 0}, {47, 2, 0, 0, 0, 3, 0}};
+  const char* cells[9][4] = {{"", "@SPECIAL_OPS_PERFORMANCE_YOU", "@SPECIAL_OPS_PERFORMANCE_PARTNER", "@SPECIAL_OPS_UI_SCORE"}, {"@SPECIAL_OPS_UI_DIFFICULTY", "@MENU_REGULAR", "@MENU_REGULAR", "10000"},
+                             {"@SPECIAL_OPS_UI_KILLS", "17", "59", "3800"}, {"@SPECIAL_OPS_UI_TIME", "3:29.7", "3:29.7", "631"}};
+  auto cell = [&](int row, int column) { return cells[row - 1][column - 1]; };
+  stats_of_summary(s, cell);
+  check(s[0].kills == 17 && s[1].kills == 59 && s[1].heads == 2 && s[0].shots == 70, "end screen: the kills of a mission's summary");
+  Stats t[2] = {};
+  const char* wave[9][4] = {{"", "", "@SPECIAL_OPS_PERFORMANCE_YOU", "@SPECIAL_OPS_PERFORMANCE_PARTNER"}, {"@SO_SURVIVAL_PERFORMANCE_KILLS", "", "21", "34"}, {"@SO_SURVIVAL_PERFORMANCE_HEADSHOT", "", "3", "4"},
+                            {"@SO_SURVIVAL_PERFORMANCE_ACCURACY", "", "31%", "0%"}, {"@SO_SURVIVAL_PERFORMANCE_REVIVES", "", "1", "2"}};
+  stats_of_summary(t, [&](int row, int column) { return wave[row - 1][column - 1]; });
+  check(t[0].kills == 21 && t[1].kills == 34 && t[1].heads == 4 && t[0].hits == 31 && t[0].shots == 100 && t[1].shots == 100 && t[1].hits == 0 && t[1].revives == 2, "end screen: the numbers of Survival's summary, in other columns");
+  cells[2][1] = "", cells[2][2] = "3:10";
+  stats_of_summary(s, cell);
+  cells[0][1] = nullptr, cells[2][1] = "5";
+  stats_of_summary(s, cell);
+  check(s[0].kills == 17 && s[1].kills == 59, "end screen: our own count where the summary has no number");
+  const Stats was = g_stats[1];
+  g_stats[1] = Stats{};
+  stats_hit(1, true, 100, 0, 2, 2, 5000, true), stats_hit(1, true, 100, 40, 5, 2, 5050, false);
+  check(g_stats[1].kills == 1 && g_stats[1].heads == 1 && g_stats[1].hits == 1, "hits of a turret are kills, but no part of the accuracy");
+  g_stats[1] = was;
+  bool dash = false, percent = false;
+  stats_draw(s, 1920.f, 1.5f, 60.f, [](float, float, float, float, const float*) {}, [&](const char* t, float, float, float, const float*) { dash |= !strcmp(t, "-"), percent |= !strcmp(t, "14%"); },
+             [](const char* t, float size) { return float(strlen(t)) * 10 * size; });
+  check(dash && percent, "end screen: no accuracy without shots counted, and not 0 %");
+}
 void check_layouts() {
   XPad p{};
   p.lx = 1, p.ly = 2, p.rx = 3, p.ry = 4;
@@ -282,6 +318,8 @@ int main(int argc, char** argv) {
   check_fresh_buttons();
   check_switch_pad();
   check_pictures();
+  check_end_pages();
+  check_stats();
   check_layouts();
   check_guest();
   check_lock();

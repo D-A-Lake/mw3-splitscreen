@@ -121,7 +121,7 @@ GlyphBox glyph_box(char id, void* font) {  // at text scale 1; tall: the capital
   const float unit = tall / glyph_capital(font, &large);
   const bool ps = glyph_style(id);
   GlyphBox b = {32, 32, 32};
-  if (strchr("ABCDabcd", id)) b = large ? GlyphBox{40, 40, 42} : GlyphBox{31, 31, 32};
+  if (strchr("ABCDabcd", id)) b = large ? GlyphBox{57, 57, 60} : GlyphBox{43, 43, 45};  // larger than on the console: four buttons in one picture
   else if (strchr("ef", id)) b = GLYPH_L1;
   else if (strchr("gh", id)) b = {28, 32, 32};
   else if (strchr("ijEF", id)) b = {32, 21, 32};
@@ -130,6 +130,10 @@ GlyphBox glyph_box(char id, void* font) {  // at text scale 1; tall: the capital
   else if (strchr("qr", id)) b = {34, 34, 36};
   else if (strchr("yo", id)) b = {32, 27, 32};
   else if (strchr("zsJK", id)) b = {32, 27, 32};
+  if (large && !strchr("ABCDabcd", id)) {
+    const float more = strchr("uvwx", id) ? 1.45f : 1.25f;
+    b.w *= more, b.room *= more;
+  }
   if (const Glyph* const g = glyph_for(id, ps)) b.h = b.w * float(g->h) / float(g->w);  // a picture of the player's own may have another shape
   return {b.w * unit, b.h * unit, b.room * unit};
 }
