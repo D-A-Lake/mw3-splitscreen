@@ -159,6 +159,14 @@ int main(int argc, char** argv) {
 
   check_pads();
 
+  {  // the game's own test of who may see a thing on that list (0x1401d5f36): left out for client C if bit 4 of the flags is not C
+    auto left_out = [](uint32_t flags, uint32_t client) { return (~(flags << 19 >> 23) & 1) == client; };
+    const uint32_t gun = 0x404 | 0x30;
+    check(!left_out(seen_by(gun, 1), 0) && left_out(seen_by(gun, 1), 1), "player 2's turret: seen by player 1 only");
+    check(left_out(seen_by(gun, 2), 0) && !left_out(seen_by(gun, 2), 1), "player 1's turret: seen by player 2 only");
+    check((seen_by(0x404, 1) & 0x30) && (seen_by(0x404, 2) & 0x30) && (seen_by(0x404, 1) & 0x404) == 0x404, "on that list, and otherwise unchanged");
+  }
+
   {  // blood on the screen, as the game had it for player 2 (1011 by 568 in the middle), in a left half of 1280 by 1600
     int e[42] = {};
     float* q = reinterpret_cast<float*>(e);

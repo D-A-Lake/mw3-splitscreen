@@ -1866,12 +1866,12 @@ void local_stop() {
 // Test builds only (sh build.sh test): "!rushwave N" defeats all enemies until Survival wave N, for both players in turn.
 int g_rushWave = 0;
 bool g_testGod = false;  // "!god 0|1": nobody takes damage
-int g_hurt = 0;  // "!hurt PLAYER": goes down
+int g_hurt = 0, g_hurtBy = 2000, g_hurtHow = 11;  // "!hurt PLAYER": goes down; "!hurt PLAYER DAMAGE KIND": 1 is a bullet, 5 a grenade
 void rush_waves() {  // from the server frame
   if (g_hurt) {
     using Hurt_t = uint64_t(__fastcall*)(uintptr_t, uintptr_t, uintptr_t, const float*, const float*, int, unsigned, int, uint32_t, uint8_t, int, unsigned, unsigned);
     const uintptr_t e = va(0x140f57cf0) + uintptr_t(g_hurt - 1) * 0x2a0;
-    reinterpret_cast<Hurt_t>(va(0x14012c280))(e, e, e, nullptr, nullptr, 2000, 0, 11, 0, 0, 0, 0, 0);
+    reinterpret_cast<Hurt_t>(va(0x14012c280))(e, e, e, nullptr, nullptr, g_hurtBy, 0, g_hurtHow, 0, 0, 0, 0, 0);
     logf("hurt %d: health %d", g_hurt, *reinterpret_cast<int*>(e + 0x16c));
     g_hurt = 0;
   }
@@ -4246,12 +4246,22 @@ int p2_camera_turret() {
   const uintptr_t def = w ? at<uintptr_t>(0x1404e8e60 + uintptr_t(w) * 8) : 0;
   return def && (at<int>(def + 0x580) == 2 || (at<uint32_t>(ps + 0x10) & 8)) ? int(ent) : -1;  // 8: thermal camera
 }
+bool p1_on_camera_turret(int lc = 0) { return reinterpret_cast<uint64_t(__fastcall*)(int)>(va(0x140072360))(lc) & 0xff; }
+// The turret somebody looks out of was left out of both views, so their partner on the ground could not see it. The game has a list of
+// things only one of two players may see (0x1401d5ee0, called for each view): these bits put a thing there.
+uint32_t seen_by(uint32_t flags, int player) { return (flags & ~0x30u) | (player == 2 ? 0x10u : 0x20u); }
 void __fastcall hook_turret_model(uintptr_t obj, uintptr_t pose, uint32_t ent, uint32_t flags, float* light, float scale) {  // 0x140041836
 #ifdef MW3SS_TEST
   near_log(obj, pose, ent, reinterpret_cast<uintptr_t>(__builtin_return_address(0)) - va(0));
 #endif
-  if (int(ent & 0xffff) == p2_camera_turret() || p2_inside(ent)) return;
+  const int e = int(ent & 0xffff);
+  const bool one = g_local && g_split && p1_on_camera_turret() && e == at<int>(0x14052a204), two = e == p2_camera_turret() || p2_inside(ent);
+  if (one && two) return;
+  if (one || two) flags = seen_by(flags, one ? 2 : 1);
   reinterpret_cast<AddDObj_t>(va(0x1401d5840))(obj, pose, ent, flags, light, scale);
+}
+bool __fastcall hook_turret_hidden(int lc) {  // 0x1400417a7: player 1 looks out of a turret, and the game leaves out its model
+  return !(g_local && g_split) && p1_on_camera_turret(lc);
 }
 
 void hook_pip_bodies(int lc, int flag) {  // 0x140054835: re-add player bodies, but not player 2's own
@@ -8170,6 +8180,8 @@ void mod_command(char* line) {
   } else if (!strcmp(line, "!smear")) {
     if (arg) g_smear = atoi(arg);
   } else if (!strcmp(line, "!hurt") && arg) {
+    g_hurtBy = 2000, g_hurtHow = 11;
+    sscanf(arg, "%*d %d %d", &g_hurtBy, &g_hurtHow);
     g_hurt = atoi(arg) == 2 ? 2 : 1;
   } else if (!strcmp(line, "!stats")) {
     for (int p = 0; p < 2; p++) logf("STATS %d: kills %d heads %d hits %d shots %d revives %d downs %d", p + 1, g_stats[p].kills, g_stats[p].heads, g_stats[p].hits, g_stats[p].shots, g_stats[p].revives, g_stats[p].downs);
@@ -8489,6 +8501,7 @@ bool install_all() {  // false: split screen cannot work
     if (!patch_call(site, 0x14004a390, reinterpret_cast<void*>(hook_fx_viewers))) logf("effects for one player: FAILED");
   logf("menu cursor: %s", patch_call(0x14029d60a, 0x14028c2b0, reinterpret_cast<void*>(hook_menu_cursor)) ? "ok" : "FAILED");
   logf("turret model: %s", patch_call(0x140041836, 0x1401d5840, reinterpret_cast<void*>(hook_turret_model)) ? "ok" : "FAILED");
+  logf("turret of player 1: %s", patch_call(0x1400417a7, 0x140072360, reinterpret_cast<void*>(hook_turret_hidden)) ? "ok" : "FAILED");
   for (const uintptr_t site : {0x14002e7a8, 0x140041915, 0x1400419d9, 0x140041b0b, 0x1402d9b31})  // vehicles and moving things of the mission
     if (!patch_call(site, 0x1401d5840, reinterpret_cast<void*>(hook_missile_model))) logf("drone model: FAILED");
   logf("missile model: %s", patch_call(0x140040b40, 0x1401d5840, reinterpret_cast<void*>(hook_missile_model)) ? "ok" : "FAILED");

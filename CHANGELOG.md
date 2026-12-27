@@ -1,6 +1,6 @@
 # Changes
 
-## v0.6.1 (not released yet)
+## v0.6.1 (2026-12-27)
 
 - An Xbox and a PlayStation controller could still be taken for one when both players pressed the same buttons four times in a row. In a mission player 2's
   controller was then dead, the game waited for it, and player 1 got PlayStation buttons. Now it takes twelve times in a mission, and as soon as both do
@@ -8,9 +8,11 @@
 - Blood and dirt on player 2's screen reached into player 1's half when player 2 was hit, and did not cover player 2's own half to its edges. They now cover
   the half of the player they belong to, and stay in it
 - Night vision: the goggles' round edge was one picture across both halves, round at the outer corners only. Now each half has its own
-- Tried in the game, side by side: an Xbox and a PlayStation controller together in Firewall, each of them as player 1's, and the new blood and goggles
-  pictures. Not tried in the game yet: the same buttons pressed on both at once (the test program does it), and the blood and goggles pictures with the
-  halves one above the other or in the classic layout
+- The turret or camera a player looks out of was invisible for their partner on the ground, too. Only the one who sits at it does not see it now
+- Tried in the game with real controllers, side by side: an Xbox and a PlayStation controller together in Firewall, each of them as player 1's, and the
+  new blood and goggles pictures. Tried in the game with made-up controllers, in Firewall: the turret in both roles (side by side), and blood and goggles
+  of both players with the halves one above the other and in the classic layout, both ways round. Not tried in the game yet: the same buttons pressed on
+  both controllers at once (the test program does it), and turrets in other missions
 
 ## v0.6.0 (2026-12-27)
 
