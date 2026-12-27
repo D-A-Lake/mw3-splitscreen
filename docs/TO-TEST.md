@@ -17,8 +17,10 @@ For whoever works on this, person or AI. The aim: find faults before a player do
 
 ## Known open in MW3
 
-- [ ] The scripts of the missions themselves (`so_*.ff`) have not been searched for `level.player`; the 78 shared ones have, for distances only: all found are corrected (`shout_distance_here`). Not searched: looking
-      directions, touching an area, rumble. The scripts are compiled, so text cannot be replaced as in MW2: correct the answer of the engine's function at that place instead
+- [ ] The scripts of the 16 missions (`so_*.ff`) were read for `level.player` and `level.players[0]`: one fault, corrected (`kScriptFixes`: bytes of the loaded script). Before calling a place a fault,
+      follow it back to the start of the mission: two that looked like faults are only reached by one player alone, or from a start in the middle that the developers used
+- [ ] The 78 shared scripts were searched for distances only: all found are corrected (`shout_distance_here`). Not searched: looking directions, touching an area, rumble
+- [ ] Milehigh: player 2 starts with 75 spare rounds for the pistol, player 1 with 60. The mission's own script does that; left as it is
 - [ ] Mission scripts first: rumble, shaking and rockets, which were player-1-only in MW2
 - [ ] A dying soldier's last grenade beside player 2; answers and names of places called out near player 2 alone
 - [ ] A long mission with much radio to its end (only the first minute of four was watched after the change)

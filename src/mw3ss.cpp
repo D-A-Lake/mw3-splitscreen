@@ -8669,6 +8669,15 @@ void mod_command(char* line) {
       }
       logf("gave player %d weapon %x", player + 1, w);
     }
+  } else if (!strcmp(line, "!tp") && arg) {  // "!tp PLAYER X Y Z", as setorigin() of the scripts
+    int who = 0;
+    float to[3] = {};
+    if (sscanf(arg, "%d %f %f %f", &who, &to[0], &to[1], &to[2]) == 4 && (who == 1 || who == 2))
+      reinterpret_cast<void(__fastcall*)(uintptr_t, const float*)>(va(0x140122e00))(va(0x140f57cf0) + uintptr_t(who - 1) * 0x2a0, to);
+  } else if (!strcmp(line, "!where")) {  // where both players are
+    for (int i = 0; i < 2; i++)
+      if (const uintptr_t ps = at<uintptr_t>(0x140f57cf0 + uintptr_t(i) * 0x2a0 + 0x110))
+        if (const float* o = reinterpret_cast<const float*>(ps + 0x1c)) logf("player %d at %.0f %.0f %.0f", i + 1, o[0], o[1], o[2]);
   } else if (!strcmp(line, "!god")) {
     g_testGod = arg && *arg == '1';
     if (!g_testGod)
@@ -8940,7 +8949,8 @@ bool shout_distance_here(const uint8_t* p) {  // p: just after the call in the s
       {0, 9, {0x04, 0x00, 0x08, 0x4b, 0x57, 0x0b, 0x00, 0x09, 0xcd}},        // names of places: farther than 2048 (two places)
       {3, 7, {0x04, 0x00, 0x04, 0x4a, 0x57, 0x27, 0x00}},                    // battlechatter_ai: nearer than 1024
       {4, 7, {0x04, 0x00, 0x02, 0x4a, 0x57, 0x0c, 0x00}},                    // a grenade nearer than 512
-      {3, 7, {0x02, 0xaf, 0x4a, 0x57, 0x02, 0x00, 0x0c}}};                   // pain: a dying soldier's last grenade, not within 175 of a player
+      {3, 7, {0x02, 0xaf, 0x4a, 0x57, 0x02, 0x00, 0x0c}},                    // pain: a dying soldier's last grenade, not within 175 of a player
+      {5, 7, {0x06, 0xe1, 0x0b, 0x00, 0x00, 0x4a, 0x57}}};                   // the gas in Paris (kScriptFixes made it a distance()): nearer than 3041
   if (p[-3] != 0x86 || p[-2] != 0xd2 || p[-1] != 0) return false;            // distance()
   for (const auto& k : kPlaces)
     if (!memcmp(p, k.after, k.n) && !memcmp(p - 3 - k.before - sizeof kPlayer, kPlayer, sizeof kPlayer)) return true;
@@ -8961,13 +8971,50 @@ void hook_script_distance(float d) {  // call of 0x14025c0a0 (hand a number back
           const float other = len(a[1 - i], two);
 #ifdef MW3SS_TEST
           static int told = 0;
-          if (told < 60 && other < d) told++, logf("shout distance: %.0f from player 1, %.0f from player 2", d, other);
+          if (told < 3000 && other < d) told++, logf("shout distance: %.0f from player 1, %.0f from player 2", d, other);
 #endif
           if (other < d) d = other;
           break;
         }
   }
   reinterpret_cast<void (*)(float)>(va(0x14025c0a0))(d);
+}
+
+// Places in the scripts of the missions that name level.player, who is always player 1, where the other player can be meant. They are compiled, so
+// the bytes are corrected right after a script is loaded, and only where every byte is as expected. The missions were searched for level.player:
+// the other places found are right, handle both players, or are only reached by one player alone or by a way in that the developers used.
+struct ScriptFix { const char* script; int at, n; uint8_t was[8], now[8]; };
+const ScriptFix kScriptFixes[] = {
+    // Gas in Paris: it whirls around whoever walks through it, but only within 3041 of player 1. The square of the distance becomes the distance,
+    // which shout_distance_here measures from the nearer player
+    {"maps/so_jeep_paris_b", 0x2e0d, 8, {0x86, 0xd4, 0x00, 0x06, 0xd0, 0x24, 0x8d, 0x00}, {0x86, 0xd2, 0x00, 0x06, 0xe1, 0x0b, 0x00, 0x00}}};
+int fix_script(const char* name, uint8_t* code, int size) {  // how many places were corrected; -1: this script is another one, nothing touched
+  int n = 0;
+  for (int write = 0; write < 2; write++)
+    for (const ScriptFix& f : kScriptFixes) {
+      if (_stricmp(f.script, name)) continue;
+      if (f.at + f.n > size) return -1;
+      uint8_t* p = code + f.at;
+      if (write) memcpy(p, f.now, f.n), n++;
+      else if (memcmp(p, f.was, f.n) && memcmp(p, f.now, f.n)) return -1;
+    }
+  return n;
+}
+void __fastcall hook_load_script(const char* name) {  // call of 0x14025b7f0: puts the names and texts into a script's code
+  reinterpret_cast<void(__fastcall*)(const char*)>(va(0x14025b7f0))(name);
+  if (!g_local || !name) return;
+#ifdef MW3SS_TEST
+  if (g_oldTest == 9) return;  // "!old 9": the scripts as they are
+#endif
+  bool ours = false;
+  for (const ScriptFix& f : kScriptFixes) ours = ours || !_stricmp(f.script, name);
+  if (!ours) return;
+  struct Script { const char* name; int packed, length, size; const void* texts; uint8_t* code; };
+  static_assert(offsetof(Script, size) == 0x10 && offsetof(Script, code) == 0x20);
+  const auto* s = reinterpret_cast<const Script*(__fastcall*)(int, const char*, int)>(va(0x1400a5a20))(0x27, name, 0);
+  const int n = s && s->code ? fix_script(name, s->code, s->size) : -1;
+  if (n < 0) logf("script %s: not as expected, left alone", name);
+  else logf("script %s: %d places corrected for player 2", name, n);
 }
 
 // Scripts wait for a spoken line to end. How long it takes is told to the server ("sl"), in co-op by the one of the two computers the
@@ -9032,6 +9079,7 @@ bool install_all() {  // false: split screen cannot work
                                    patch_call(0x140050359, 0x140052030, reinterpret_cast<void*>(hook_hint_text)) ? "ok" : "FAILED");
   logf("shouts near player 2: %s", patch_call(0x14014f906, 0x14025c0a0, reinterpret_cast<void*>(hook_script_distance)) ? "ok" : "FAILED");
   logf("sound lengths: %s", sound_lengths_hooked() ? "ok" : "FAILED");
+  logf("mission scripts: %s", patch_call(0x140252263, 0x14025b7f0, reinterpret_cast<void*>(hook_load_script)) ? "ok" : "FAILED");
   logf("hint keys: %s", patch_call(0x1400527a2, 0x1402b0050, reinterpret_cast<void*>(hook_key_of)) &&
                                  patch_call(0x140052547, 0x1402b0050, reinterpret_cast<void*>(hook_key_of)) ? "ok" : "FAILED");
   return ok;

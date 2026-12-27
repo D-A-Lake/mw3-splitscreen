@@ -1,6 +1,11 @@
 # Changes
 
-## Not released yet
+## v0.7.2 (2026-12-27)
+
+- Fixed: in the Paris mission with the gas it did not whirl around player 2 while player 1 was more than 3041 units away. Tried in the mission with simulated players,
+  player 1 about 5000 units back: wisps around player 2 with the change, none without it
+- The scripts of the 16 missions were read for places that ask for player 1 only. This was the one fault found that can happen with two players. Not looked for: faults
+  that do not name player 1 in the script
 
 From the original project. The shouts were tried in this version, too, on Dome with simulated players 2000 units apart: 4 of 16 came from farther than 1500 units
 from player 1, and none of 11 with the change switched off. Not tried here: the last grenade, and a long mission with much radio:

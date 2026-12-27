@@ -149,6 +149,33 @@ void check_end_pages() {  // menus as the game has them: the name stands at +8
   check(whole_screen_menu("savegame_warning_arcade") && whole_screen_menu("pc_options_video_ingame") && !whole_screen_menu("survival_armory_weapon") && !whole_screen_menu("pregame") && !whole_screen_menu(""),
         "menus over a mission have the whole screen, the shops their half");
 }
+void check_scripts() {  // the corrections in the scripts of the missions
+  static uint8_t code[0x6000], as[0x6000];
+  bool right = true, once = true, other = true;
+  for (const char* name : {"maps/so_jeep_paris_b"}) {
+    memset(code, 0x93, sizeof code);
+    int places = 0;
+    for (const ScriptFix& f : kScriptFixes)
+      if (!strcmp(f.script, name)) memcpy(code + f.at, f.was, f.n), places++;
+    memcpy(as, code, sizeof as);
+    right = right && places && fix_script(name, code, sizeof code) == places;
+    for (int i = 0, in = 0; i < int(sizeof code); i++, in = 0) {
+      for (const ScriptFix& f : kScriptFixes)
+        if (!strcmp(f.script, name) && i >= f.at && i < f.at + f.n) in = 1, right = right && code[i] == f.now[i - f.at];
+      right = right && (in || code[i] == 0x93);
+    }
+    once = once && fix_script(name, code, sizeof code) == places;  // a restart loads the same script again
+    for (const ScriptFix& f : kScriptFixes)
+      if (!strcmp(f.script, name)) as[f.at + f.n - 1] ^= 1;
+    memcpy(code, as, sizeof code);
+    other = other && fix_script(name, code, sizeof code) == -1 && !memcmp(code, as, sizeof code) && fix_script(name, code, 0x100) == -1;
+  }
+  check(right, "scripts of the missions: the places for player 2 are corrected, nothing else");
+  check(once, "a script loaded again stays as it is");
+  check(other && fix_script("maps/so_ied_berlin", code, sizeof code) == 0, "another version of a script is left alone");
+  uint8_t gas[] = {0x67, 0x62, 0x08, 0x94, 0x6a, 0x85, 0x06, 0x95, 0, 0x6a, 0x85, 0x06, 0x86, 0xd2, 0, 0x06, 0xe1, 0x0b, 0, 0, 0x4a, 0x57, 0x23, 0};
+  check(shout_distance_here(gas + 15), "gas: the distance is taken from the nearer player");
+}
 void check_stats() {  // the numbers of the end screen
   Stats s[2] = {{16, 0, 10, 70, 1, 2, 0}, {47, 2, 0, 0, 0, 3, 0}};
   const char* cells[9][4] = {{"", "@SPECIAL_OPS_PERFORMANCE_YOU", "@SPECIAL_OPS_PERFORMANCE_PARTNER", "@SPECIAL_OPS_UI_SCORE"}, {"@SPECIAL_OPS_UI_DIFFICULTY", "@MENU_REGULAR", "@MENU_REGULAR", "10000"},
@@ -319,6 +346,7 @@ int main(int argc, char** argv) {
   check_switch_pad();
   check_pictures();
   check_end_pages();
+  check_scripts();
   check_stats();
   check_layouts();
   check_guest();
