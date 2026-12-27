@@ -3,6 +3,7 @@
 // The exe is only mapped into this program, nothing of it runs and the file is not changed. All hooks are put into that
 // copy, so each place is compared with what the mod expects there. The arithmetic of the sticks is tried as well.
 #include "../src/mw3ss.cpp"
+#pragma comment(lib, "ws2_32.lib")
 
 namespace {
 int g_failed = 0;
@@ -98,6 +99,126 @@ void check_pads() {
   check(!two_real(walk, look, 500), "and given back once both players do different things");
   g_two = false, g_p1Slot = -1, g_xget = nullptr;
 }
+void check_fresh_buttons() {
+  WORD was = 0xFFFF;
+  check(fresh_buttons(true, X_A, was) == 0 && fresh_buttons(true, X_A | X_Y, was) == X_Y, "pause menu: only new buttons count");
+  check(fresh_buttons(false, 0, was) == 0 && fresh_buttons(false, 0, was) == 0, "pause menu: a pad that drops out presses nothing");
+  check(fresh_buttons(true, X_X, was) == 0 && fresh_buttons(true, 0, was) == 0 && fresh_buttons(true, X_X, was) == X_X, "pause menu: a pad that is back");
+}
+void check_switch_pad() {
+  XPad p{};
+  const uint8_t rest[9] = {0, 0, 0, 0x0f, 0x80, 0x80, 0x80, 0x80, 0};  // as a real one sends it (PowerA, by cable)
+  check(hid_parse_switch(rest, 9, p) && !p.buttons && !p.lt && !p.rt && !p.lx && !p.ly && !p.rx && !p.ry, "Switch pad: untouched is nothing");
+  const WORD first[8] = {X_X, X_A, X_B, X_Y, X_LB, X_RB, 0, 0}, second[4] = {X_BACK, X_START, X_L3, X_R3};
+  bool each = true;
+  for (int i = 0; i < 12; i++) {
+    uint8_t r[9];
+    memcpy(r, rest, 9);
+    r[1 + i / 8] = uint8_t(1 << i % 8);
+    each &= hid_parse_switch(r, 9, p) && p.buttons == (i < 8 ? first[i] : second[i - 8]) && p.lt == (i == 6 ? 255 : 0) && p.rt == (i == 7 ? 255 : 0);
+  }
+  check(each, "Switch pad: every button by its place");
+  const uint8_t pushed[9] = {0, 0, 0, 1, 0xff, 0, 0, 0xff, 0};
+  check(hid_parse_switch(pushed, 9, p) && p.buttons == (X_UP | X_RIGHT) && p.lx > 32000 && p.ly > 32000 && p.rx < -32000 && p.ry < -32000, "Switch pad: D-pad and sticks");
+  const uint8_t other[9] = {0x30};
+  check(!hid_parse_switch(other, 9, p) && !hid_parse_switch(rest, 7, p), "Switch pad: other reports are left alone");
+  check(!strcmp(button_mark("A", 2), button_mark("A", 0)) && !strcmp(button_mark("X", 2), button_mark("X", 0)) && !strcmp(button_mark("RT", 2), "\x01""I") && !strcmp(button_mark("START", 2), "\x01""J") &&
+        !strcmp(button_mark("L3", 2), button_mark("L3", 0)) && !strcmp(button_mark("A", 1), "\x01""a") && !strcmp(button_mark("A", 0), "\x01""A"), "hints name the buttons of a Switch pad");
+  g_hid[0].kind = g_hid[1].kind = 2, g_two = true, g_p1Slot = 5, g_p2Raw = 4, g_p2.index = -1;
+  const bool both = p1_kind() == 2 && p2_kind() == 2;
+  g_hid[0].kind = g_hid[1].kind = 1, g_two = false, g_p1Slot = -1;
+  check(both, "two Switch pads: both players see their buttons");
+}
+void check_pictures() {  // every button has a picture inside the mod, for each kind of pad
+  static const char* const names[] = {"A", "B", "X", "Y", "LB", "RB", "LT", "RT", "L3", "R3", "D-PAD UP", "D-PAD DOWN", "D-PAD LEFT", "D-PAD RIGHT", "BACK", "START", "LEFT STICK"};
+  int missing = 0;
+  for (int kind = 0; kind < 3; kind++)
+    for (const char* n : names) {
+      const char* const m = button_mark(n, kind);
+      const Glyph* const g = m[0] == 1 ? glyph_for(m[1], kind == 1) : nullptr;
+      if (!g || g->w < 64) missing++, printf("      no picture: %s, kind %d\n", n, kind);
+    }
+  check(!missing && glyph_for('H', false) && glyph_for('H', true), "a picture for every button of all three kinds of pads");
+}
+void check_layouts() {
+  XPad p{};
+  p.lx = 1, p.ly = 2, p.rx = 3, p.ry = 4;
+  // side, forward, turn, up and down: which axis, by the game's thumbstick_*.cfg
+  const SHORT want[4][4] = {{1, 2, 3, 4}, {3, 4, 1, 2}, {3, 2, 1, 4}, {1, 4, 3, 2}};
+  bool axes = true, all = true, names = true;
+  for (int pl = 0; pl < 2; pl++)
+    for (int s = 0; s < kStickN; s++) {
+      g_sticks[pl] = s;
+      const XPad q = pad_layout(pl, p);
+      axes &= q.lx == want[s][0] && q.ly == want[s][1] && q.rx == want[s][2] && q.ry == want[s][3];
+      for (int b = 0; b < kButtonN; b++) {  // nothing gets lost: every action has one button, and the hint names that one
+        g_buttons[pl] = b;
+        uint32_t seen = 0;
+        const char* const n[] = {"B", "LB", "RB", "L3", "R3", "LT", "RT", "A", "X", "Y"};
+        for (int i = 0; i < 10; i++) {
+          const char* at = pad_name(pl, n[i]);
+          for (int k = 0; k < 10; k++) if (!strcmp(at, n[k])) seen |= 1u << k;
+        }
+        all &= seen == 0x3ff;
+      }
+      g_buttons[pl] = 0;
+      names &= !strcmp(pad_name(pl, "L3"), s & 1 ? "R3" : "L3") && !strcmp(pad_name(pl, "LEFT STICK"), s & 1 ? "RIGHT STICK" : "LEFT STICK");
+      g_sticks[pl] = 0;
+    }
+  check(axes, "the four stick layouts, as in the game's files");
+  check(all, "every layout: no action without a button, none twice");
+  check(names, "hints name the button of the layout");
+  XPad b{};
+  b.buttons = X_R3;
+  g_buttons[1] = 1;
+  check(pad_layout(1, b).buttons == X_B && pad_layout(0, b).buttons == X_R3, "tactical: crouch on the stick, for that player only");
+  g_buttons[1] = 2;
+  b = XPad{}, b.lt = 200;
+  check(pad_layout(1, b).rt == 200 && !pad_layout(1, b).lt, "lefty: the left trigger fires");
+  g_buttons[1] = 3;
+  b = XPad{}, b.buttons = X_RB;
+  check(pad_layout(1, b).rt == 255 && !pad_layout(1, b).buttons, "flipped: the right bumper fires");
+  g_buttons[1] = 0;
+}
+void check_guest() {
+  static uint8_t host[kDataSize], mine[kDataSize];
+  auto xp = [](uint8_t* d) -> int& { return *reinterpret_cast<int*>(d + kRankAt); };
+  guest_enter(mine, host);
+  check(!g_guestHas, "guest account: not from empty data");
+  xp(host) = 5000, host[3000] = 7;
+  guest_enter(mine, host);
+  check(xp(mine) == 5000 && mine[3000] == 7, "guest account: starts as a copy of player 1's");
+  xp(mine) = 5600, mine[3000] = 9;
+  guest_keep(mine);
+  memset(mine, 0, sizeof mine);
+  guest_keep(mine);
+  xp(host) = 5100;
+  guest_enter(mine, host);
+  check(xp(mine) == 5600 && mine[3000] == 9 && xp(host) == 5100 && host[3000] == 7, "guest account: their own in the next mission, player 1's untouched");
+}
+void check_lock() {
+  WSADATA w;
+  WSAStartup(MAKEWORD(2, 2), &w);
+  const SOCKET a = socket(AF_INET, SOCK_DGRAM, 0), b = socket(AF_INET, SOCK_DGRAM, 0);
+  sockaddr_in to{};
+  to.sin_family = AF_INET, to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  int n = sizeof to;
+  bool ok = !bind(a, reinterpret_cast<sockaddr*>(&to), n) && !getsockname(a, reinterpret_cast<sockaddr*>(&to), &n);
+  const DWORD wait = 1000;
+  setsockopt(a, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&wait), sizeof wait);
+  auto packet = [&](char* buf) {
+    sendto(b, "hello", 5, 0, reinterpret_cast<sockaddr*>(&to), sizeof to);
+    return hook_recvfrom(a, buf, 16, 0, nullptr, nullptr);
+  };
+  char buf[16] = {};
+  g_netLock = false;
+  check(ok && packet(buf) == 5 && !strcmp(buf, "hello"), "offline lock off: a packet comes in");
+  g_netLock = true;
+  g_netDropped = 0;
+  check(packet(buf) == -1 && WSAGetLastError() == WSAEWOULDBLOCK && !buf[0] && g_netDropped == 1, "offline lock on: it is thrown away");
+  g_netLock = false;
+  closesocket(a), closesocket(b);
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -158,6 +279,12 @@ int main(int argc, char** argv) {
   check(near_to(turn_for(0, right, 0, 1, 1, 60) * 4, turn_for(1, right, 0, 1, 1, 60), 2), "each player's own speed");
 
   check_pads();
+  check_fresh_buttons();
+  check_switch_pad();
+  check_pictures();
+  check_layouts();
+  check_guest();
+  check_lock();
 
   {  // the game's own test of who may see a thing on that list (0x1401d5f36): left out for client C if bit 4 of the flags is not C
     auto left_out = [](uint32_t flags, uint32_t client) { return (~(flags << 19 >> 23) & 1) == client; };
@@ -194,11 +321,11 @@ int main(int argc, char** argv) {
   g_sens[0] = 7, g_sens[1] = 9, g_invert[1] = false;
   settings_load();
   check(g_sens[0] == 7 && g_sens[1] == 3 && g_invert[1], "settings of an older version");
-  g_sens[1] = 8, g_assist[0] = false;
+  g_sens[1] = 8, g_assist[0] = false, g_sticks[0] = 1, g_buttons[1] = 4, g_level50 = false;
   settings_save();
-  g_sens[0] = g_sens[1] = 1, g_assist[0] = true, g_invert[1] = false;
+  g_sens[0] = g_sens[1] = 1, g_assist[0] = true, g_invert[1] = false, g_sticks[0] = g_buttons[1] = 0, g_level50 = true;
   settings_load();
-  check(g_sens[0] == 7 && g_sens[1] == 8 && !g_assist[0] && g_assist[1] && g_invert[1], "settings kept and read again");
+  check(g_sens[0] == 7 && g_sens[1] == 8 && !g_assist[0] && g_assist[1] && g_invert[1] && g_sticks[0] == 1 && g_buttons[1] == 4 && !g_level50, "settings kept and read again");
   DeleteFileA(cfg);
   printf("%s\n", g_failed ? "FAILED" : "all ok");
   return g_failed ? 1 : 0;

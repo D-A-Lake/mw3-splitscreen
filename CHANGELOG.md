@@ -1,5 +1,28 @@
 # Changes
 
+## v0.7.0 (not released yet)
+
+- **Stick and button layouts for each player**, in the pause menu, kept in mw3ss.cfg. Sticks: Default, Southpaw, Legacy, Legacy Southpaw, exactly as in the
+  console's own files, which are still in the PC version. Buttons: Default, Tactical (crouch on the right stick, melee on B), Lefty (triggers and bumpers
+  change sides), and each of them flipped (triggers and bumpers trade places). Button hints name the button of the chosen layout. Of the buttons the PC version
+  has only the names: Lefty's bumpers are our reading, and N0M4D is missing because we found no source for it
+- **Player 2 has a guest account**, as on the console: it begins as a copy of player 1's (rank, challenges, best scores), then counts for itself from mission
+  to mission, and is gone when the game closes. Before, they had player 1's rank only, and began anew in every mission. Player 1's saved game is not touched
+- `unlock_all 0` in mw3ss.cfg: both players' real rank decides what is unlocked, instead of level 50 for both
+- **Offline lock**: from the split screen lobby on, packets that other computers send to the game (UDP, and through Steam) are thrown away unread. That is how
+  holes of this kind are used; it closes that way in, not the holes. Not covered: the main menu, playing online, and answers of servers the game itself asks (Steam, its online service)
+- **Wired controllers for the Switch** (PowerA, HORI, PDP) are read directly, for both players, without Steam Input. The buttons act by their place, as on an Xbox pad:
+  the lower one (B there) jumps and confirms. ZL and ZR are only on or off, and there is no rumble. Nintendo's own controllers and Joy-Cons still need Steam Input
+- **Button pictures of our own** instead of the game's: a face button is one lit dot of four in a diamond, a direction one lit arm of a cross. They show the place, so they are
+  right whatever is printed on the button. `tools/draw-glyphs.ps1` draws them. Pictures of your own in `<game>\glyphs` still win
+- Fixed: when player 1's controller dropped out while their pause menu was open, it counted as all buttons at once and changed look speed, invert look, aim
+  assist, rumble and HUD size
+- **Tried** in the game with simulated controllers: all 16 Survival maps of the disc, Terminal and all 16 missions (those with two roles both ways round), each
+  loaded and played for some seconds with pictures of both halves, not to the end; both pause menus; Southpaw, Tactical, Lefty; the guest account over two maps; the lock with
+  packets sent from the same PC, and from the lobby on; two real PowerA Switch controllers in the menus and in missions, each unplugged and plugged in again, too, and the new button pictures. **Not tried:** Switch controllers of other makers, two people with real controllers, the Legacy and flipped layouts beyond the menu, packets from another
+  computer or through Steam, Chaos from its own page (it needs an add-on)
+- Known: the game takes about 75 MB more memory with every map loaded, with split screen on or off
+
 ## v0.6.1 (2026-12-27)
 
 - An Xbox and a PlayStation controller could still be taken for one when both players pressed the same buttons four times in a row. In a mission player 2's

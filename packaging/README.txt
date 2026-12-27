@@ -1,7 +1,8 @@
 MW3 SPLIT-SCREEN (Spec Ops and Survival, 2 players on one screen)
 ==================================================================
 For Call of Duty: Modern Warfare 3 (2011) on Steam, 64-bit single player / Special Ops (iw5sp.exe).
-Early test version. Play OFFLINE: the 64-bit MW3 still has remote code execution bugs in Special Ops.
+Early test version. Play OFFLINE: the 64-bit MW3 still has remote code execution bugs in Special Ops. In split screen,
+from the lobby on, the mod throws away packets other computers send to the game; the main menu and online play are not covered.
 
 INSTALL
 1. Easiest: run mw3-splitscreen-setup.exe. It finds the game, installs everything and can uninstall it again.
@@ -22,7 +23,8 @@ PLAY
    Steam does not present them as Xbox controllers.
    IMPORTANT: Steam may turn controllers into a keyboard and mouse for this game. The mod then sees none, and both players
    steer the same soldier. In Steam: right-click the game > Manage > Controller layout, and choose the template "Gamepad" for
-   every controller. (Turning Steam Input off for the game works as well, but not for Nintendo controllers.)
+   every controller. (Turning Steam Input off for the game works as well, but not for Nintendo's own controllers.
+   Wired Switch controllers by PowerA, HORI and PDP need it off. Their lower button, B, is the A of this text, and the right one, A, is B.)
 2. In the main menu open Special Ops and choose SPLIT SCREEN, under SOLO PLAY. (It takes the place of STORE.)
 3. Choose Survival or Missions, then a map. Both players are shown under its picture. Maps that came later, such as
    Terminal, are on the page the game has for them. Missions also have a difficulty for each player (player 2: left and
@@ -40,6 +42,13 @@ CONTROLS (both players)
   Y           next weapon       LB / RB      tactical / frag grenade
   L3          sprint            R3           melee
   D-pad       equipment (claymores, air support, underbarrel)
+These are the default layouts. Each player can choose others in their pause menu: STICKS (Southpaw, Legacy, Legacy Southpaw)
+and BUTTONS (Tactical, Lefty, and flipped ones, where triggers and bumpers trade places).
+
+PLAYER 2'S ACCOUNT
+  Player 2 is a guest: they begin with a copy of player 1's rank and scores and then count for themselves. It is gone when the
+  game closes; player 1's own is saved as always. Both count as level 50 in split screen; "unlock_all 0" in mw3ss.cfg leaves
+  both at their real rank.
 
 KNOWN LIMITS
 - Playing alone, player 1's controller works, too; look speed, invert and aim assist are set in the pause menu of split screen

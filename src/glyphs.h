@@ -2,6 +2,7 @@
 // and all that came after them, texts too, was missing.
 //   PlayStation: a cross, b circle, c square, d triangle, e L1, f R1, g L2, h R2, y Select/Create, o Start/Options
 //   Xbox: A, B, C (X), D (Y), i LB, j RB, k LT, l RT, z Back, s Start
+//   Switch: E L, F R, G ZL, I ZR, K -, J +, in the folder of the Xbox ones; the rest is as for Xbox
 //   both: m n q sticks, u v w x D-pad up down left right, H the D-pad itself
 // The pictures travel inside the mod (glyphs_data.h, made by tools/make-glyphs.sh from assets/glyphs). One of the player's own in <game>\glyphs\xbox\A.png or <game>\glyphs\ps3\cross.png
 // is used instead when it is there. They are read with the decoder of Windows (also in Wine and Proton).
@@ -25,7 +26,7 @@ int g_glyphHint = -1;  // the pad which the text being drawn names by its other 
 int glyph_text_style(const char* s) {
   for (const char* m = s ? strchr(s, '\x01') : nullptr; m && m[1]; m = strchr(m + 2, '\x01')) {
     if (strchr("abcdefghyo", m[1])) return 1;
-    if (strchr("ABCDijklzs", m[1])) return 0;
+    if (strchr("ABCDijklzsEFGIJK", m[1])) return 0;
   }
   return -1;
 }
@@ -35,7 +36,7 @@ struct GlyphHint {  // while a text is measured or drawn
 };
 bool glyph_style(char id) {  // true: PlayStation. What both pads have follows the rest of the text, else the pad of whom it is drawn for
   if (strchr("abcdefghyo", id)) return true;
-  if (strchr("ABCDijklzs", id)) return false;
+  if (strchr("ABCDijklzsEFGIJK", id)) return false;
   return g_glyphHint >= 0 ? g_glyphHint == 1 : glyph_pad_ps();
 }
 const char* glyph_file(char id, bool ps) {
@@ -44,7 +45,8 @@ const char* glyph_file(char id, bool ps) {
       {'c', nullptr, "square"}, {'d', nullptr, "triangle"}, {'e', nullptr, "L1"}, {'f', nullptr, "R1"}, {'g', nullptr, "L2"}, {'h', nullptr, "R2"},
       {'i', "LB", nullptr}, {'j', "RB", nullptr}, {'k', "LT", nullptr}, {'l', "RT", nullptr}, {'m', "LS", "L3"}, {'n', "RS", "R3"},
       {'u', "dpad_up", "dpad_up"}, {'v', "dpad_down", "dpad_down"}, {'w', "dpad_left", "dpad_left"}, {'x', "dpad_right", "dpad_right"},
-      {'y', nullptr, "select"}, {'o', nullptr, "start"}, {'z', "back", nullptr}, {'s', "start", nullptr}, {'q', "LS", "L3"}, {'H', "hud_dpad", "hud_dpad"}};
+      {'y', nullptr, "select"}, {'o', nullptr, "start"}, {'z', "back", nullptr}, {'s', "start", nullptr}, {'q', "LS", "L3"}, {'H', "hud_dpad", "hud_dpad"},
+      {'E', "switch_L", nullptr}, {'F', "switch_R", nullptr}, {'G', "switch_ZL", nullptr}, {'I', "switch_ZR", nullptr}, {'J', "switch_plus", nullptr}, {'K', "switch_minus", nullptr}};
   for (const auto& n : names)
     if (n.id == id) return ps ? n.ps3 : n.xbox;
   return nullptr;
@@ -121,12 +123,12 @@ GlyphBox glyph_box(char id, void* font) {  // at text scale 1; tall: the capital
   GlyphBox b = {32, 32, 32};
   if (strchr("ABCDabcd", id)) b = large ? GlyphBox{40, 40, 42} : GlyphBox{31, 31, 32};
   else if (strchr("ef", id)) b = GLYPH_L1;
-  else if (strchr("gh", id)) b = {32, 28, 32};
-  else if (strchr("ij", id)) b = {32, 24, 32};
-  else if (strchr("kl", id)) b = {24, 32, 32};
-  else if (strchr("mnq", id)) b = ps ? GlyphBox{57, 28, 58} : GlyphBox{52, 32, 54};
-  else if (strchr("yo", id)) b = {32, 19, 32};
-  else if (strchr("zs", id)) b = {32, 27, 32};
+  else if (strchr("gh", id)) b = {28, 32, 32};
+  else if (strchr("ijEF", id)) b = {32, 21, 32};
+  else if (strchr("klGI", id)) b = {28, 32, 32};
+  else if (strchr("mnq", id)) b = {32, 32, 34};
+  else if (strchr("yo", id)) b = {32, 27, 32};
+  else if (strchr("zsJK", id)) b = {32, 27, 32};
   if (const Glyph* const g = glyph_for(id, ps)) b.h = b.w * float(g->h) / float(g->w);  // a picture of the player's own may have another shape
   return {b.w * unit, b.h * unit, b.room * unit};
 }

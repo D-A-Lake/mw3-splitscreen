@@ -11,16 +11,19 @@ via Proton).
   picture-in-picture camera)
 - both players play with a controller (move, look, fire, aim, stance, weapons, grenades, sprint, melee, use/revive)
 - player 2 HUD: the game's own minimap, crosshair and script messages; both players: weapon and ammo, grenades, equipment
-- button pictures as on the consoles (inside the mod; pictures of your own in `<game>\glyphs\xbox` or `<game>\glyphs\ps3` are used instead when they are there)
+- button pictures that show where the button is (our own, inside the mod; pictures of your own in `<game>\glyphs\xbox` or `<game>\glyphs\ps3` are used instead when they are there)
 - both players count as level 50 in split screen, without changing the saved rank
 - Survival: player 2 has their own cash, wave, challenges and wave summary, can ready up (B / Circle) and use the
   armories (the shop opens in their half while player 1 plays on)
 - player 2 has first-person hands and gun with the game's own sway, bob, landing dip and reload sounds, pickup prompts, and a pause menu (START) with look sensitivity, invert look,
   aim assist, field of view, restart and quit; either player's menu pauses the game for both
+- each player has their own stick and button layout; player 2 is a guest who begins with a copy of player 1's rank and scores and then counts for
+  themselves until the game closes
 
 Also runs on SteamOS through Proton (tried with Survival).
 
-Play offline: the 64-bit MW3 still has remote code execution bugs in Special Ops.
+Play offline: the 64-bit MW3 still has remote code execution bugs in Special Ops. In split screen, from the lobby on, the mod throws away packets
+other computers send to the game; the main menu, online play and answers of servers the game itself asks are not covered.
 
 ## Install
 
@@ -41,7 +44,8 @@ Left on, Steam may turn a controller into a keyboard and mouse for this game and
 mouse pointer in the menus, or both controllers steer the same soldier.
 
 - PlayStation 4 and 5 controllers are read directly too, by cable or Bluetooth (not yet tried for player 1).
-- Nintendo controllers cannot be read directly. They need Steam Input on, with the "Gamepad" template as the controller layout (not yet tried).
+- Wired Switch controllers by PowerA, HORI and PDP are read directly too (tried with two from PowerA). The buttons act by their place: the lower one, B, confirms.
+- Nintendo's own controllers and Joy-Cons cannot be read directly. They need Steam Input on, with the "Gamepad" template as the controller layout (not yet tried).
 - On Linux, use Steam Input with a gamepad layout for each controller.
 
 ## How it works

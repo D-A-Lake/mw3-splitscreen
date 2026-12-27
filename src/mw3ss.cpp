@@ -272,7 +272,7 @@ P2Input g_inLast{};
 float g_sentAng[48][2] = {};  // the last view angles sent, one per picture
 bool g_logCmds = false;  // "!cmdlog 0|1"
 
-// PlayStation controllers read directly over HID (DualSense / DualSense Edge / DualShock 4, USB or Bluetooth), for
+// Controllers read directly over HID: PlayStation (DualSense / DualSense Edge / DualShock 4, USB or Bluetooth) and wired ones for the Switch, for
 // player 2 when Windows offers no second XInput pad, and for player 1 when there are two of them and no XInput pad (Steam Input does not always present them as XInput).
 // A background thread keeps the latest state as an XInput-style XPad.
 struct HidPad {
@@ -284,9 +284,51 @@ struct HidPad {
   char name[48] = "";
   wchar_t path[260] = L"";  // of the last pad read here, kept while it is gone: it comes back here, and so to the same player
   uint64_t serial = 0;      // the same by cable and by Bluetooth; 0 not known
+  int kind = 1;             // whose buttons it has: 1 PlayStation, 2 Switch
+  WORD vendor = 0, product = 0;
 } g_hid[2];
 SRWLOCK g_hidFind = SRWLOCK_INIT;  // held while looking for a pad: path and serial of both
 
+void hid_sticks(XPad& p, uint8_t lx, uint8_t ly, uint8_t rx, uint8_t ry) {  // 0 to 255, down is more
+  p.lx = SHORT((int(lx) - 128) * 256);
+  p.ly = SHORT(-(int(ly) - 128) * 256 - (ly < 128 ? 1 : 0));
+  p.rx = SHORT((int(rx) - 128) * 256);
+  p.ry = SHORT(-(int(ry) - 128) * 256 - (ry < 128 ? 1 : 0));
+}
+WORD hid_hat(uint8_t v) {
+  static const WORD hat[8] = {X_UP, X_UP | X_RIGHT, X_RIGHT, X_RIGHT | X_DOWN, X_DOWN, X_DOWN | X_LEFT, X_LEFT, X_LEFT | X_UP};
+  return (v & 0xf) < 8 ? hat[v & 0xf] : 0;
+}
+// Wired controllers for the Switch by other makers: number of the report, two bytes of buttons, the D-pad, four sticks, one byte more.
+// The buttons act by their place, not by their letter: the lower one, B there, is the A of an Xbox pad. The triggers are only on or off.
+bool hid_parse_switch(const uint8_t* r, DWORD n, XPad& out) {
+  if (n < 8 || r[0]) return false;
+  static const WORD first[8] = {X_X, X_A, X_B, X_Y, X_LB, X_RB, 0, 0}, second[8] = {X_BACK, X_START, X_L3, X_R3, 0, 0, 0, 0};  // Y B A X L R ZL ZR, - + sticks
+  XPad p{};
+  p.buttons = hid_hat(r[3]);
+  for (int i = 0; i < 8; i++) p.buttons |= (r[1] >> i & 1 ? first[i] : 0) | (r[2] >> i & 1 ? second[i] : 0);
+  p.lt = r[1] & 0x40 ? 255 : 0;
+  p.rt = r[1] & 0x80 ? 255 : 0;
+  hid_sticks(p, r[4], r[5], r[6], r[7]);
+  out = p;
+  return true;
+}
+// Is it one of those? By maker (PowerA, HORI, PDP) and by the shape of its reports: Nintendo's own controllers and those for other consoles have another.
+bool hid_is_switch(WORD vendor, const HIDP_CAPS& caps, PHIDP_PREPARSED_DATA pp) {
+  if ((vendor != 0x20d6 && vendor != 0x0f0d && vendor != 0x0e6f) || caps.UsagePage != 1 || caps.Usage != 5 || caps.InputReportByteLength != 9) return false;
+  HIDP_BUTTON_CAPS b[4];
+  USHORT nb = 4;
+  if (HidP_GetButtonCaps(HidP_Input, b, &nb, pp) != HIDP_STATUS_SUCCESS || nb != 1 || !b[0].IsRange || b[0].ReportID || b[0].Range.UsageMin != 1 || b[0].Range.UsageMax != 14) return false;
+  HIDP_VALUE_CAPS v[8];
+  USHORT nv = 8;
+  if (HidP_GetValueCaps(HidP_Input, v, &nv, pp) != HIDP_STATUS_SUCCESS) return false;
+  int axes = 0;
+  for (int i = 0; i < nv; i++) {
+    const USAGE u = v[i].IsRange ? v[i].Range.UsageMin : v[i].NotRange.Usage;
+    axes += (u == 0x30 || u == 0x31 || u == 0x32 || u == 0x35) && v[i].BitSize == 8;
+  }
+  return axes == 4;
+}
 bool hid_parse(const uint8_t* r, DWORD n, bool dualsense, bool shortReport, XPad& out) {
   // Returns false for reports we do not understand. o = offset of the left stick X byte.
   int o;
@@ -303,15 +345,10 @@ bool hid_parse(const uint8_t* r, DWORD n, bool dualsense, bool shortReport, XPad
     b0 = r[o + 4]; b1 = r[o + 5]; lt = r[o + 7]; rt = r[o + 8];
   }
   XPad p{};
-  p.lx = SHORT((int(lx) - 128) * 256);
-  p.ly = SHORT(-(int(ly) - 128) * 256 - (ly < 128 ? 1 : 0));
-  p.rx = SHORT((int(rx) - 128) * 256);
-  p.ry = SHORT(-(int(ry) - 128) * 256 - (ry < 128 ? 1 : 0));
+  hid_sticks(p, lx, ly, rx, ry);
   p.lt = lt;
   p.rt = rt;
-  WORD b = 0;
-  static const WORD hat[8] = {X_UP, X_UP | X_RIGHT, X_RIGHT, X_RIGHT | X_DOWN, X_DOWN, X_DOWN | X_LEFT, X_LEFT, X_LEFT | X_UP};
-  if ((b0 & 0xf) < 8) b |= hat[b0 & 0xf];
+  WORD b = hid_hat(b0);
   if (b0 & 0x10) b |= X_X;  // square
   if (b0 & 0x20) b |= X_A;  // cross
   if (b0 & 0x40) b |= X_B;  // circle
@@ -342,10 +379,10 @@ DWORD WINAPI hid_thread(void* second) {
   const HidPad& other = g_hid[second ? 0 : 1];
   while (second && !g_hid[0].path[0]) Sleep(1000);  // a single pad is always the first
   for (;;) {
-    // Find a PlayStation pad that is not the other one.
+    // Find a pad that can be read here and is not the other one.
     AcquireSRWLockExclusive(&g_hidFind);
     HANDLE h = INVALID_HANDLE_VALUE;
-    bool dualsense = false;
+    bool dualsense = false, nsw = false;
     DWORD len = 64;  // of a report: 64 over USB, more over Bluetooth, also for the short ones (the rest is padding)
     GUID guid;
     HidD_GetHidGuid(&guid);
@@ -363,13 +400,13 @@ DWORD WINAPI hid_thread(void* second) {
           HIDD_ATTRIBUTES a{sizeof a};
           PHIDP_PREPARSED_DATA pp = nullptr;
           HIDP_CAPS caps{};
-          bool ok = HidD_GetAttributes(d, &a) && a.VendorID == 0x054c &&
-                    (a.ProductID == 0x0ce6 || a.ProductID == 0x0df2 || a.ProductID == 0x05c4 || a.ProductID == 0x09cc) &&
-                    HidD_GetPreparsedData(d, &pp) && HidP_GetCaps(pp, &caps) == HIDP_STATUS_SUCCESS &&
-                    caps.UsagePage == 1 && (caps.Usage == 5 || caps.Usage == 4);  // the gamepad collection
+          bool ok = HidD_GetAttributes(d, &a) && HidD_GetPreparsedData(d, &pp) && HidP_GetCaps(pp, &caps) == HIDP_STATUS_SUCCESS;
+          nsw = ok && hid_is_switch(a.VendorID, caps, pp);
+          ok = nsw || (ok && a.VendorID == 0x054c && (a.ProductID == 0x0ce6 || a.ProductID == 0x0df2 || a.ProductID == 0x05c4 || a.ProductID == 0x09cc) &&
+                       caps.UsagePage == 1 && (caps.Usage == 5 || caps.Usage == 4));  // the gamepad collection
           if (pp) HidD_FreePreparsedData(pp);
           uint64_t serial = 0;
-          if (ok) {
+          if (ok && !nsw) {
             dualsense = a.ProductID == 0x0ce6 || a.ProductID == 0x0df2;
             serial = hid_serial(d, dualsense, caps);
             ok = !serial || serial != other.serial;  // else the other pad, by cable and Bluetooth at once
@@ -377,7 +414,8 @@ DWORD WINAPI hid_thread(void* second) {
           if (ok) {
             h = d;
             len = caps.InputReportByteLength;
-            snprintf(pad.name, sizeof pad.name, "%s", dualsense ? "DualSense" : "DualShock 4");
+            snprintf(pad.name, sizeof pad.name, "%s", nsw ? "Switch controller" : dualsense ? "DualSense" : "DualShock 4");
+            pad.kind = nsw ? 2 : 1, pad.vendor = a.VendorID, pad.product = a.ProductID;
             wcsncpy(pad.path, det->DevicePath, 259);
             pad.serial = serial;
           } else {
@@ -393,14 +431,14 @@ DWORD WINAPI hid_thread(void* second) {
       Sleep(2000);
       continue;
     }
-    logf("playstation pad %d found (%s, reports of %lu bytes)", second ? 2 : 1, pad.name, len);
+    logf("pad %d read directly (%s, reports of %lu bytes)", second ? 2 : 1, pad.name, len);
     uint8_t buf[1024];
-    if (len < 10 || len > sizeof buf) len = sizeof buf;
+    if (len < 9 || len > sizeof buf) len = sizeof buf;
     DWORD n = 0;
     while (ReadFile(h, buf, len, &n, nullptr)) {
       XPad p;
       const bool shortReport = buf[0] == 0x01 && len != 64;
-      if (!hid_parse(buf, n, dualsense, shortReport, p)) continue;
+      if (!(nsw ? hid_parse_switch(buf, n, p) : hid_parse(buf, n, dualsense, shortReport, p))) continue;
       EnterCriticalSection(&pad.lock);
       pad.state = p;
       pad.open = true;
@@ -413,7 +451,7 @@ DWORD WINAPI hid_thread(void* second) {
     pad.state = XPad{};
     LeaveCriticalSection(&pad.lock);
     CloseHandle(h);
-    logf("playstation pad %d disconnected", second ? 2 : 1);
+    logf("pad %d read directly: disconnected", second ? 2 : 1);
     Sleep(1000);
   }
 }
@@ -441,12 +479,13 @@ bool pad_init() {
 }
 
 // Who has which XInput slot. Each player keeps their slot while it answers.
-int g_p1Slot = -1;  // 4, 5: a PlayStation pad read directly
+int g_p1Slot = -1;  // 4, 5: a pad read directly (below often called the PlayStation pad; one for the Switch is the same)
 int g_p2Raw = 4;    // the PlayStation pad that is player 2's when there is no XInput pad for them: 4 or 5
 // The two controllers traded places in the lobby: everything asks for the slot it knows and gets the other one's pad.
 int g_swap[2] = {-1, -1};
 int real_slot(int slot) { return slot < 0 || g_swap[0] < 0 ? slot : slot == g_swap[0] ? g_swap[1] : slot == g_swap[1] ? g_swap[0] : slot; }
 const char* pad_name(int slot) { return real_slot(slot) >= 4 ? g_hid[real_slot(slot) - 4].name : "Xbox controller"; }
+int pad_kind(int slot) { return real_slot(slot) >= 4 ? g_hid[real_slot(slot) - 4].kind : 0; }  // whose buttons: 0 Xbox, 1 PlayStation, 2 Switch
 bool pad_read(int slot, XPad& out) {
   slot = real_slot(slot);
   if (slot < 4) return slot >= 0 && g_xget && g_xget(DWORD(slot), &out) == ERROR_SUCCESS;
@@ -502,7 +541,7 @@ bool hid_is_double() {
   static PadTwin twin;
   static bool yes = false;
   XPad a, b;
-  if (!pad_read(4, a) || !pad_read(5, b)) {
+  if (g_hid[0].kind == 2 || g_hid[1].kind == 2 || !pad_read(4, a) || !pad_read(5, b)) {  // (nothing makes a second one of a Switch pad)
     twin = PadTwin{};
     return yes = false;
   }
@@ -561,7 +600,7 @@ bool p1_pad(XPad& out) {  // player 1's controller
 }
 // Steam can turn a controller into keys and mouse movements ("Steam Input" with a keyboard layout, its choice for games without
 // controllers, such as this one). It then hides the controller from the game. Windows still lists it: true when there are more
-// controllers than the game gets to see. PlayStation pads are read directly and do not count.
+// controllers than the game gets to see. Those read directly do not count.
 bool steam_hides_pad() {
   static DWORD at = 0;
   static bool hides = false;
@@ -575,7 +614,11 @@ bool steam_hides_pad() {
     RID_DEVICE_INFO info{};
     UINT size = info.cbSize = sizeof info;
     if (list[i].dwType != RIM_TYPEHID || GetRawInputDeviceInfoW(list[i].hDevice, RIDI_DEVICEINFO, &info, &size) == UINT(-1)) continue;
-    if (info.hid.usUsagePage == 1 && info.hid.usUsage == 5 && info.hid.dwVendorId != 0x054c) there++;
+    if (info.hid.usUsagePage == 1 && info.hid.usUsage == 5 && info.hid.dwVendorId != 0x054c) {
+      bool direct = false;
+      for (const HidPad& pad : g_hid) direct |= pad.open && pad.vendor == info.hid.dwVendorId && pad.product == info.hid.dwProductId;
+      there += !direct;
+    }
   }
   XPad p;
   for (int i = 0; i < 4; i++) seen += pad_read(i, p);
@@ -654,7 +697,7 @@ float norm180(float a) {
 // The game's pause menu only freezes the game in solo play (0x140083ae0: not in co-op, where the partner is online).
 // Here both players sit at one PC, so either player's menu pauses for both, through the game's own cl_paused dvar.
 void hud_step(int by);
-enum { M_RESUME, M_SENS, M_INVERT, M_ASSIST, M_FOV, M_HUD, M_RUMBLE, M_RESTART, M_QUIT, M_COUNT };
+enum { M_RESUME, M_SENS, M_INVERT, M_ASSIST, M_STICKS, M_BUTTONS, M_FOV, M_HUD, M_RUMBLE, M_RESTART, M_QUIT, M_COUNT };
 struct P2Menu {
   bool open = false;
   int item = 0;
@@ -666,6 +709,7 @@ int g_sens[2] = {3, 3};     // look speed, 1 to 10
 constexpr float kLook[10] = {0.6f, 0.8f, 1.f, 1.25f, 1.5f, 1.8f, 2.2f, 2.7f, 3.3f, 4.f};  // what that stands for
 bool g_invert[2] = {};
 bool g_assist[2] = {true, true};  // aim assist
+int g_sticks[2] = {}, g_buttons[2] = {};  // each player's layouts, see pad_layout
 int g_fov[2] = {65, 65};    // each player's own field of view, 65 to 90; 65 is the game's
 void fov_step(int player, int by) {
   const int v = g_fov[player] + by * 5;
@@ -674,6 +718,50 @@ void fov_step(int player, int by) {
 void sens_step(int player, int by) {
   const int v = g_sens[player] + by;
   g_sens[player] = v < 1 ? 1 : v > 10 ? 10 : v;
+}
+// The console's layouts. The sticks are as the game's own files have them (thumbstick_*.cfg; they are still in the PC version).
+// The buttons are only there by name; N0M4D is left out as long as nobody can say what it does.
+const char* const kSticks[] = {"DEFAULT", "SOUTHPAW", "LEGACY", "LEGACY SOUTHPAW"};
+const char* const kButtons[] = {"DEFAULT", "TACTICAL", "LEFTY", "DEFAULT FLIPPED", "TACTICAL FLIPPED", "LEFTY FLIPPED"};  // flipped: triggers and bumpers
+constexpr int kStickN = int(sizeof kSticks / sizeof *kSticks), kButtonN = int(sizeof kButtons / sizeof *kButtons);
+// A pad as it would be held with the default layout to do the same: everything that plays with it knows only that one. Not for menus.
+XPad pad_layout(int player, XPad p) {
+  auto swap_bits = [&](WORD a, WORD b) {
+    const bool x = p.buttons & a, y = p.buttons & b;
+    p.buttons = WORD((p.buttons & ~(a | b)) | (x ? b : 0) | (y ? a : 0));
+  };
+  auto swap_axis = [](SHORT& a, SHORT& b) { const SHORT c = a; a = b, b = c; };
+  const int s = g_sticks[player], b = g_buttons[player];
+  if (s == 1 || s == 2) swap_axis(p.lx, p.rx);
+  if (s == 1 || s == 3) swap_axis(p.ly, p.ry), swap_bits(X_L3, X_R3);
+  if (b >= 3) {
+    const BYTE lt = p.lt, rt = p.rt;
+    p.lt = p.buttons & X_LB ? 255 : 0, p.rt = p.buttons & X_RB ? 255 : 0;
+    p.buttons = WORD((p.buttons & ~(X_LB | X_RB)) | (lt > 30 ? X_LB : 0) | (rt > 30 ? X_RB : 0));
+  }
+  if (b % 3 == 1) swap_bits(X_B, X_R3);  // crouch on the stick, melee on B
+  if (b % 3 == 2) {
+    const BYTE lt = p.lt;
+    p.lt = p.rt, p.rt = lt;
+    swap_bits(X_LB, X_RB);
+  }
+  return p;
+}
+// The button to press on this player's layout for what NAME does on the default one.
+const char* pad_name(int player, const char* name) {
+  static const struct { const char* name; WORD button; int trigger; } all[] = {
+      {"B", X_B, 0}, {"LB", X_LB, 0}, {"RB", X_RB, 0}, {"L3", X_L3, 0}, {"R3", X_R3, 0}, {"LT", 0, 1}, {"RT", 0, 2}};
+  if (!strcmp(name, "LEFT STICK")) return g_sticks[player] & 1 ? "RIGHT STICK" : name;
+  for (const auto& want : all) {
+    if (strcmp(name, want.name)) continue;
+    for (const auto& have : all) {
+      XPad p{};
+      p.buttons = have.button, p.lt = have.trigger == 1 ? 255 : 0, p.rt = have.trigger == 2 ? 255 : 0;
+      p = pad_layout(player, p);
+      if (want.trigger ? (want.trigger == 1 ? p.lt : p.rt) != 0 : (p.buttons & want.button) != 0) return have.name;
+    }
+  }
+  return name;
 }
 bool g_p1Menu = false;      // player 1's pause menu (or a page opened from it) is up
 bool g_pauseOurs = false;   // we set cl_paused, so we clear it
@@ -684,7 +772,7 @@ int g_hudPart = 0;                  // being painted: 1 the minimap, 2 the texts
 float hud_k();
 int g_hudSize = 100;  // of the HUD in split screen, percent
 float g_hudMul = 1.f;  // the same while the mod draws its part of it
-const char* button_mark(const char* name, bool ps);
+const char* button_mark(const char* name, int kind);
 bool lobby_catches(int key, int down);
 bool lobby_page();
 extern char g_pendingMap[64];
@@ -716,20 +804,20 @@ int g_p1Key = 0;  // "!p1key N": a key event of player 1 for the mission
 #endif
 const char* raw_top_menu();
 #ifdef MW3SS_TEST
-int g_kind[2] = {-1, -1};  // "!kind 0 1": as if player 1 had an Xbox pad (0) and player 2 a PlayStation pad (1); -1: what is there
+int g_kind[2] = {-1, -1};  // "!kind 0 1": as if player 1 had an Xbox pad (0) and player 2 a PlayStation pad (1) or one for the Switch (2); -1: what is there
 #endif
-bool p2_ps() {  // player 2 has a PlayStation pad
+int p2_kind() {  // whose buttons player 2's pad has: see pad_kind
 #ifdef MW3SS_TEST
-  if (g_kind[1] >= 0) return g_kind[1] == 1;
+  if (g_kind[1] >= 0) return g_kind[1];
 #endif
-  return !g_p2.fake && real_slot(g_p2.index < 0 ? g_p2Raw : g_p2.index) >= 4;
+  return g_p2.fake ? 0 : pad_kind(g_p2.index < 0 ? g_p2Raw : g_p2.index);
 }
 bool g_hidIsP1 = false;  // player 1's pad shows up as an Xbox one, too, but it is a PlayStation pad
-bool p1_ps() {
+int p1_kind() {
 #ifdef MW3SS_TEST
-  if (g_kind[0] >= 0) return g_kind[0] == 1;
+  if (g_kind[0] >= 0) return g_kind[0];
 #endif
-  return g_hidIsP1 || real_slot(g_two ? g_p1Slot : g_soloSlot) >= 4;
+  return pad_kind(g_hidIsP1 ? g_p2Raw : g_two ? g_p1Slot : g_soloSlot);
 }
 bool g_p1OnPad = false;  // what player 1 used last: their controller, or the keyboard and mouse
 bool p1_on_pad() { return g_p1OnPad; }
@@ -747,6 +835,7 @@ int g_place = 0;
 bool g_rumbleLog = false;  // "!rumble 1"
 #endif
 extern bool g_rumble[2];
+extern bool g_level50;
 void settings_load() {
   char path[MAX_PATH];
   snprintf(path, sizeof path, "%smw3ss.cfg", g_dir);
@@ -764,6 +853,11 @@ void settings_load() {
     }
     if (!strcmp(key, "p1_look") && v >= 1 && v <= 10) g_sens[0] = v;
     if (!strcmp(key, "p2_look") && v >= 1 && v <= 10) g_sens[1] = v;
+    if (!strcmp(key, "p1_sticks") && v >= 0 && v < kStickN) g_sticks[0] = v;
+    if (!strcmp(key, "p2_sticks") && v >= 0 && v < kStickN) g_sticks[1] = v;
+    if (!strcmp(key, "p1_buttons") && v >= 0 && v < kButtonN) g_buttons[0] = v;
+    if (!strcmp(key, "p2_buttons") && v >= 0 && v < kButtonN) g_buttons[1] = v;
+    if (!strcmp(key, "unlock_all")) g_level50 = v != 0;
     if (!strcmp(key, "p1_invert")) g_invert[0] = v != 0;
     if (!strcmp(key, "p1_aim_assist")) g_assist[0] = v != 0;
     if (!strcmp(key, "player1_half") && v >= 0 && v <= 5) g_place = v;  // 0 top, 1 bottom, 2 left, 3 right, 4 classic top, 5 classic bottom
@@ -788,6 +882,7 @@ void settings_save() {
   }
   for (int i = 0; i < 2; i++) fprintf(f, "p%d_look %d\np%d_invert %d\np%d_aim_assist %d\n", i + 1, g_sens[i], i + 1, g_invert[i] ? 1 : 0, i + 1, g_assist[i] ? 1 : 0);
   fprintf(f, "p1_fov %d\np2_fov %d\nplayer1_half %d\nhud_size %d\np1_rumble %d\np2_rumble %d\n", g_fov[0], g_fov[1], g_place, g_hudSize, g_rumble[0], g_rumble[1]);
+  fprintf(f, "p1_sticks %d\np2_sticks %d\np1_buttons %d\np2_buttons %d\nunlock_all %d\n", g_sticks[0], g_sticks[1], g_buttons[0], g_buttons[1], g_level50 ? 1 : 0);
   fclose(f);
 }
 
@@ -842,6 +937,8 @@ void p2_menu_input(const XPad& p, WORD pressed) {
     case M_SENS:
       sens_step(1, dx);
       break;
+    case M_STICKS: if (a || dx) g_sticks[1] = (g_sticks[1] + (dx < 0 ? kStickN - 1 : 1)) % kStickN; break;
+    case M_BUTTONS: if (a || dx) g_buttons[1] = (g_buttons[1] + (dx < 0 ? kButtonN - 1 : 1)) % kButtonN; break;
     case M_FOV: fov_step(1, dx); break;
     case M_HUD: hud_step(dx); break;
     case M_RUMBLE: if (a || dx) g_rumble[1] = !g_rumble[1]; break;
@@ -866,20 +963,30 @@ void p1_pad_settings(WORD pressed) {
   if (pressed & X_Y) g_assist[0] = !g_assist[0];
   if (pressed & X_BACK) g_rumble[0] = !g_rumble[0];
   if (pressed & X_X) g_invert[0] = !g_invert[0];
+  if (pressed & X_LEFT) g_sticks[0] = (g_sticks[0] + 1) % kStickN;
+  if (pressed & X_RIGHT) g_buttons[0] = (g_buttons[0] + 1) % kButtonN;
   if (const int size = (pressed & X_R3) ? 1 : (pressed & X_L3) ? -1 : 0) hud_step(size), g_p1FovAt = GetTickCount() | 1;
-  if (pressed & (X_RB | X_LB | X_Y | X_BACK | X_X | X_R3 | X_L3)) settings_save();
+  if (pressed & (X_RB | X_LB | X_Y | X_BACK | X_X | X_R3 | X_L3 | X_LEFT | X_RIGHT)) settings_save();
+}
+// Buttons newly down. A pad that cannot be read (it dropped out) presses nothing, and what is down when it is back is no new press.
+WORD fresh_buttons(bool have, WORD now, WORD& was) {
+  const WORD pressed = have ? WORD(now & ~was) : WORD(0);
+  was = have ? now : 0xFFFF;
+  return pressed;
 }
 void p1_fov_input() {  // player 1's pause menu: the triggers, or the arrow keys left and right, do nothing else there
   static int was = 0;
   static bool wasUp = false;
   static WORD wasButtons = 0xFFFF;
-  WORD buttons = 0xFFFF;
+  WORD pressed = 0;
   int now = 0;
   const bool up = g_local && g_p1Menu && !g_menu.open && strstr(raw_top_menu(), "pausedmenu");
   if (up) {
     XPad p{};
-    if (g_xget && p1_pad(p)) now = p.rt > 100 ? 1 : p.lt > 100 ? -1 : 0, buttons = p.buttons;
-    if (wasUp && !g_p1Keyboard) p1_pad_settings(buttons & ~wasButtons);
+    const bool have = g_xget && p1_pad(p);
+    if (have) now = p.rt > 100 ? 1 : p.lt > 100 ? -1 : 0;
+    pressed = fresh_buttons(have, p.buttons, wasButtons);
+    if (wasUp && !g_p1Keyboard) p1_pad_settings(pressed);
     DWORD pid = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
     if (!now && pid == GetCurrentProcessId()) now = GetAsyncKeyState(VK_RIGHT) < 0 ? 1 : GetAsyncKeyState(VK_LEFT) < 0 ? -1 : 0;
@@ -887,7 +994,7 @@ void p1_fov_input() {  // player 1's pause menu: the triggers, or the arrow keys
   if (wasUp && now && now != was) fov_step(0, now), settings_save(), g_p1FovAt = GetTickCount() | 1;  // not a trigger still held from aiming or firing
   was = now;
   wasUp = up;
-  wasButtons = buttons;
+  if (!up) wasButtons = 0xFFFF;
   if (fov_preview()) at<float>(0x14062d034) = at<float>(0x142605084) = 0.f;  // the blur behind open menus, set anew when they are painted
 }
 void pause_frame() {
@@ -1244,12 +1351,15 @@ void p1_pad_frame() {  // before every picture and before every command
     g_p1.play = false;
     return;
   }
-  g_p1.pad = p;
-  const uint32_t all = p.buttons | (p.rt > 30 ? P_RT : 0) | (p.lt > 30 ? P_LT : 0), pressed = all & ~was;
-  was = all;
   const int state = at<int>(0x1406e2558);
-  const bool menu = game_menu_up();
+  const bool menu = game_menu_up(), played = g_p1.play;
   g_p1.play = state == 6 && !menu && !g_pauseOurs && !g_menu.open && !load_wait();
+  if (g_p1.play) p = pad_layout(0, p);
+  g_p1.pad = p;
+  const uint32_t all = p.buttons | (p.rt > 30 ? P_RT : 0) | (p.lt > 30 ? P_LT : 0);
+  if (played != g_p1.play && (g_sticks[0] || g_buttons[0])) was = all;  // a held button changes its meaning now: that is no new press
+  const uint32_t pressed = all & ~was;
+  was = all;
   if (g_p1.play) {
     block &= all;
     p1_keys(all & ~block);
@@ -1425,6 +1535,11 @@ void pad_poll() {
   }
   g_p2.connected = true;
   p2Lost = false;
+  const bool play = g_local && at<int>(0x1406e2558) == 6 && !g_menu.open && !g_shopOpen && !g_pauseOurs && !(g_p1Lost && game_menu_up());
+  static bool played = false;
+  if (play) g_p2.pad = pad_layout(1, g_p2.pad);
+  if (play != played && (g_sticks[1] || g_buttons[1])) g_p2.heldMask = 0xFFFF;  // a held button changes its meaning now: not before it is let go
+  played = play;
   const XPad& p = g_p2.pad;
   g_p2.heldMask &= p.buttons;
   const WORD b = p.buttons & ~g_p2.heldMask, pressed = b & ~g_p2.prev, released = g_p2.prev & ~b;
@@ -2018,6 +2133,86 @@ void hook_pull_input() {
   }
 }
 
+// Player 2's guest account, as on the console: a copy of player 1's data (rank, challenges, best scores) from their first mission
+// on, then their own from mission to mission, and gone when the game closes. The game fills only player 1's place at the start of a mission.
+constexpr size_t kDataSize = 0x2000;
+constexpr uintptr_t kData1 = 0x14252d068, kData2 = kData1 + 16000;  // the server's copies; the fields begin 4 bytes later
+constexpr int kRankAt = 4 + 8;  // experience
+uint8_t g_guest[kDataSize];
+bool g_guestHas = false;
+void guest_enter(uint8_t* mine, const uint8_t* host) {
+  int xp;
+  memcpy(&xp, host + kRankAt, 4);
+  if (!g_guestHas && xp > 0) {
+    memcpy(g_guest, host, kDataSize);
+    g_guestHas = true;
+    logf("player 2: guest account made from player 1's");
+  }
+  if (g_guestHas) memcpy(mine, g_guest, kDataSize);
+}
+void guest_keep(const uint8_t* mine) {
+  int xp;
+  memcpy(&xp, mine + kRankAt, 4);
+  if (g_guestHas && xp > 0) memcpy(g_guest, mine, kDataSize);  // 0: emptied for the next mission
+}
+void hook_sv_clients() {  // 0x14026a8c7
+  if (g_local) guest_keep(reinterpret_cast<uint8_t*>(va(kData2)));
+  reinterpret_cast<void (*)()>(va(0x140263790))();
+  if (g_local) guest_enter(reinterpret_cast<uint8_t*>(va(kData2)), reinterpret_cast<uint8_t*>(va(kData1)));
+}
+
+// ---- Offline lock ----
+// The game has holes through which others can run their programs on this PC. Two players on one screen need nobody else: from the lobby
+// on, packets from other computers (UDP, and through Steam) are taken and thrown away. Its own two players talk inside the program. The
+// game has no listen/accept, so nobody can open a TCP connection to it; answers of servers it asks itself still come in. Not for playing
+// online, and not for the main menu.
+volatile bool g_netLock = false;
+volatile LONG g_netDropped = 0;
+using RecvFrom_t = int(WINAPI*)(uintptr_t s, char* buf, int len, int flags, void* from, int* fromLen);
+RecvFrom_t g_recvFrom = nullptr;
+int WINAPI hook_recvfrom(uintptr_t s, char* buf, int len, int flags, void* from, int* fromLen) {
+  const int r = g_recvFrom(s, buf, len, flags, from, fromLen);
+  if (!g_netLock || r < 0) return r;
+  if (buf && r > 0) memset(buf, 0, size_t(r < len ? r : len));
+  InterlockedIncrement(&g_netDropped);
+  SetLastError(10035);  // WSAEWOULDBLOCK: nothing there
+  return -1;
+}
+void hook_steam_packets() {  // 0x14028881e: the same for what comes through Steam
+  if (!g_netLock) return reinterpret_cast<void (*)()>(va(0x1402893f0))();
+  const auto get = at<uintptr_t (*)()>(0x1403e39c0);
+  const uintptr_t net = get ? get() : 0;
+  if (!net) return;
+  const uintptr_t* f = *reinterpret_cast<const uintptr_t* const*>(net);
+  static char gone[4096];
+  uint32_t size = 0;
+  uint64_t who = 0;
+  for (int i = 0; i < 64 && reinterpret_cast<bool(__fastcall*)(uintptr_t, uint32_t*, int)>(f[1])(net, &size, 0); i++) {
+    if (!reinterpret_cast<bool(__fastcall*)(uintptr_t, void*, uint32_t, uint32_t*, uint64_t*, int)>(f[2])(net, gone, sizeof gone, &size, &who, 0)) break;
+    InterlockedIncrement(&g_netDropped);
+  }
+}
+void net_lock_frame() {
+  const bool want = g_local || g_pendingMap[0] || lobby_page();
+  if (want == g_netLock) return;
+  if (want) g_netDropped = 0;
+  g_netLock = want;
+  if (want) logf("offline lock on");
+  else logf("offline lock off, %ld thrown away", long(g_netDropped));
+}
+bool install_net_lock() {
+  const HMODULE ws = LoadLibraryA("ws2_32.dll");
+  g_recvFrom = ws ? reinterpret_cast<RecvFrom_t>(GetProcAddress(ws, "recvfrom")) : nullptr;
+  uintptr_t& slot = at<uintptr_t>(0x1403e3840);  // in the game's list of imports; not filled in when only looked at (tests/check.cpp)
+  if (!g_recvFrom || (slot != reinterpret_cast<uintptr_t>(g_recvFrom) && slot != 0x8000000000000011)) return false;
+  if (!patch_call(0x14028881e, 0x1402893f0, reinterpret_cast<void*>(hook_steam_packets))) return false;
+  DWORD old;
+  if (!VirtualProtect(&slot, sizeof slot, PAGE_READWRITE, &old)) return false;
+  slot = reinterpret_cast<uintptr_t>(hook_recvfrom);
+  VirtualProtect(&slot, sizeof slot, old, &old);
+  return true;
+}
+
 // SV_Frame runs even while the co-op load wait pauses the game: keep slot 1 "loaded" and acked.
 void hook_sv_frame(int msec) {
   if (g_local) {
@@ -2033,8 +2228,8 @@ void hook_sv_frame(int msec) {
     at<int>(0x14064a034) = 2;  // slot 0 (player 1): normally set by the party's stats handshake, which we skip
     at<int>(0x14064a038) = now;
     at<uint8_t>(0x14252f469) = 0x7f;
-    // Player 2 has no profile here: same rank as player 1, so the Survival shops unlock the same things. This is the
-    // server's copy for client 1; it is never saved.
+    guest_keep(reinterpret_cast<uint8_t*>(va(kData2)));
+    // Should there be no guest account: at least the rank of player 1. This is the server's copy for client 1; it is never saved.
     const int rank[2] = {0x14252d06c + 8 - 0x140000000, 0x14252d06c + 16 - 0x140000000};  // experience, prestige
     for (const int r : rank)
       if (!at<int>(0x140000000 + r + 16000)) memcpy(reinterpret_cast<void*>(va(0x140000000 + r + 16000)), reinterpret_cast<void*>(va(0x140000000 + r)), 4);
@@ -2058,6 +2253,7 @@ bool install_m1() {
   g_origPullInput = reinterpret_cast<Void_t>(detour(0x140120860, pullInput, sizeof pullInput, reinterpret_cast<void*>(hook_pull_input), &g_origPullInput));
   g_origSvFrame = reinterpret_cast<SvFrame_t>(detour(0x14026b970, svFrame, sizeof svFrame, reinterpret_cast<void*>(hook_sv_frame), &g_origSvFrame));
   g_origDrop = reinterpret_cast<DropClient_t>(detour(0x140263900, drop, sizeof drop, reinterpret_cast<void*>(hook_drop), &g_origDrop));
+  logf("guest account: %s", patch_call(0x14026a8c7, 0x140263790, reinterpret_cast<void*>(hook_sv_clients)) ? "ok" : "FAILED");
   return g_origPullInput && g_origSvFrame && g_origDrop;
 }
 
@@ -3255,6 +3451,7 @@ void ps_rumble(int index, int low, int high) {
     length[index] = caps.OutputReportByteLength;
   }
   uint8_t r[64] = {};
+  if (g_hid[index].kind != 1) return;
   if (length[index] == 48) r[0] = 0x02, r[1] = 0x03, r[3] = uint8_t(high), r[4] = uint8_t(low);       // DualSense
   else if (length[index] == 32) r[0] = 0x05, r[1] = 0x01, r[4] = uint8_t(high), r[5] = uint8_t(low);  // DualShock 4
   else return;
@@ -4615,7 +4812,7 @@ bool p2_prompt(uintptr_t ps, char* out, size_t n) {
 #ifdef MW3SS_TEST
   extern bool g_promptTest;
   if (g_promptTest) {  // "!ptest 1": the pickup prompt always, for measuring where its button picture lands
-    snprintf(out, n, "Press %s to pick up the test gun", button_mark("X", p2_ps()));
+    snprintf(out, n, "Press %s to pick up the test gun", button_mark("X", p2_kind()));
     return true;
   }
 #endif
@@ -4642,7 +4839,7 @@ bool p2_prompt(uintptr_t ps, char* out, size_t n) {
     const uint32_t w = at<uint32_t>(0x14054eb58 + uintptr_t(ent) * 0x1a8);
     if (!(w & 0xff) || !at<uintptr_t>(0x1404e8e60 + (w & 0xff) * 8)) return false;
     if (at<uint8_t>(0x14054ea00 + uintptr_t(ent) * 0x1a8 + 0xdc) == 3) {  // a live grenade in reach
-      snprintf(out, n, "%s throw back", button_mark("RB", p2_ps()));
+      snprintf(out, n, "%s throw back", button_mark(pad_name(1, "RB"), p2_kind()));
       return true;
     }
     const bool swap = at<int>(at<uintptr_t>(0x1404e8e60 + (w & 0xff) * 8) + 0x60) == 0 &&
@@ -4652,7 +4849,7 @@ bool p2_prompt(uintptr_t ps, char* out, size_t n) {
   }
   if (!text || !*text) return false;
   // put player 2's button where the game would put player 1's key
-  const char* key = button_mark("X", p2_ps());
+  const char* key = button_mark("X", p2_kind());
   size_t k = 0;
   auto put = [&](const char* s) { while (*s && k + 1 < n) out[k++] = *s++; };
   for (const char* s = text; *s && k + 1 < n;) {
@@ -4823,7 +5020,7 @@ void draw_equipment(uintptr_t ps, float cx, float cy, float fade) {
   if (!any && !g_split) return;  // the console shows the cross at all times
   const float f = hud_k();
   // The D-pad itself, as on the console: the cross of the picture set, behind the items (the four lit arms are theirs to show)
-  g_glyphHint = (ps == 0x14052a084 || ps == va(0x14052a084) ? p1_ps() : p2_ps()) ? 1 : 0;  // the cross of their own pad
+  g_glyphHint = (ps == 0x14052a084 || ps == va(0x14052a084) ? p1_kind() : p2_kind()) == 1;  // the cross of their own pad
   glyph_draw('H', g_ox + cx - 21.3f * f, cy - 21.3f * f, 42.6f * f, 42.6f * f, 0.85f * fade);  // 64 of 1080 lines, as in a video of the console
   g_glyphHint = -1;
   for (int i = 0; i < 4; i++) {
@@ -4876,7 +5073,7 @@ const void* glyph_like() { return at<void*>(0x14064fe88); }
 void glyph_quad(float x, float y, float w, float h, const float* c, void* material) {
   reinterpret_cast<DrawPic_t>(va(0x1401d2090))(x, y, w, h, 0, 0, 1, 1, c, material);
 }
-bool glyph_pad_ps() { return g_half ? p2_ps() : p1_ps(); }
+bool glyph_pad_ps() { return (g_half ? p2_kind() : p1_kind()) == 1; }
 // Where the font draws its capitals, from the line and at text scale 1: middle and height (glyph: +3 top, +6 height).
 void capital_place(void* font, float* middle, float* height) {
   const uintptr_t glyph = at<uintptr_t>(reinterpret_cast<uintptr_t>(font) + 0x20) + ('B' - 0x20) * 0x18;
@@ -4914,7 +5111,7 @@ const char* reload_hint(const char* s) {
   const char* word = reinterpret_cast<Localize_t>(va(0x14029f120))("PLATFORM_RELOAD");
   if (!word || _stricmp(s, word)) return s;
   static char out[320];
-  const char* key = button_mark("X", g_p2Text ? p2_ps() : p1_ps());
+  const char* key = button_mark("X", g_p2Text ? p2_kind() : p1_kind());
   char keyboard[256] = "";
   if (!g_p2Text && !p1_on_pad()) {  // the keyboard's key
     if (!reinterpret_cast<int(__fastcall*)(int, const char*, char*, int)>(va(0x1402b0050))(0, "+reload", keyboard, sizeof keyboard) || !keyboard[0]) return s;
@@ -4976,7 +5173,8 @@ void* __fastcall hook_text(const char* s, int max, void* font, float x, float y,
 }
 
 // The marker for a button by its name in words, as the texts had it; the text itself when it is none.
-const char* button_mark(const char* name, bool ps) {
+// kind: see pad_kind. A Switch pad has the pictures of an Xbox one where they show a place, and its own names for the rest.
+const char* button_mark(const char* name, int kind) {
   static const struct { const char* name; const char *ps, *xbox; } marks[] = {
       {"SQUARE", "\x01""c", "\x01""C"}, {"X", "\x01""c", "\x01""C"}, {"CROSS", "\x01""a", "\x01""A"}, {"A", "\x01""a", "\x01""A"},
       {"CIRCLE", "\x01""b", "\x01""B"}, {"B", "\x01""b", "\x01""B"}, {"TRIANGLE", "\x01""d", "\x01""D"}, {"Y", "\x01""d", "\x01""D"},
@@ -4994,14 +5192,21 @@ const char* button_mark(const char* name, bool ps) {
   }
   plain[n] = 0;
   for (const auto& m : marks)
-    if (!_stricmp(plain, m.name)) return ps ? m.ps : m.xbox;
+    if (!_stricmp(plain, m.name)) {
+      if (kind != 2) return kind ? m.ps : m.xbox;
+      static const struct { char id; const char* mark; } there[] = {{'i', "\x01""E"}, {'j', "\x01""F"}, {'k', "\x01""G"}, {'l', "\x01""I"}, {'z', "\x01""K"}, {'s', "\x01""J"}};
+      for (const auto& t : there)
+        if (t.id == m.xbox[1]) return t.mark;
+      return m.xbox;
+    }
   return name;
 }
 
 // Prompts in player 2's half name player 2's buttons, not player 1's keys. Called where the game turns "[{+binding}]"
 // into a key name.
 // The picture of the button for a command of the game; null when it has none.
-const char* mark_of(const char* binding, bool ps) {
+const char* action_mark(int player, const char* name) { return button_mark(pad_name(player, name), player ? p2_kind() : p1_kind()); }
+const char* mark_of(const char* binding, int player) {
   static const struct { const char *start, *ps, *xbox; } names[] = {
       {"+activate", "SQUARE", "X"},      {"+usereload", "SQUARE", "X"},     {"+reload", "SQUARE", "X"},
       {"+gostand", "CROSS", "A"},        {"+stance", "CIRCLE", "B"},        {"+togglecrouch", "CIRCLE", "B"},
@@ -5014,7 +5219,7 @@ const char* mark_of(const char* binding, bool ps) {
       {"+actionslot 3", "D-PAD LEFT", "D-PAD LEFT"}, {"+actionslot 4", "D-PAD RIGHT", "D-PAD RIGHT"},
   };
   for (const auto& n : names)
-    if (!strncmp(binding, n.start, strlen(n.start))) return button_mark(n.xbox, ps);
+    if (!strncmp(binding, n.start, strlen(n.start))) return action_mark(player, n.xbox);
   return nullptr;
 }
 
@@ -5036,17 +5241,17 @@ int __fastcall hook_key_name(int lc, const char* binding, char* out, int size) {
   // driving and boats: the left stick
   const bool move = !strncmp(binding, "+forward", 8) || !strncmp(binding, "+back", 5) || !strncmp(binding, "+move", 5);
   if (g_local && move && strncmp(binding, "+movedown", 9) && (g_p2Text || p1_on_pad())) {
-    snprintf(out, size_t(size), "%s", button_mark("LEFT STICK", g_p2Text ? p2_ps() : p1_ps()));
+    snprintf(out, size_t(size), "%s", action_mark(g_p2Text, "LEFT STICK"));
     return r;
   }
   if (g_local && (!strcmp(out, "F5") || !strcmp(binding, "skip"))) {  // Survival's "ready up": B / Circle
     g_readyShown[g_p2Text] = GetTickCount();
-    if (g_p2Text) snprintf(out, size_t(size), "%s", button_mark("B", p2_ps()));
-    else if (p1_on_pad()) snprintf(out, size_t(size), "%s", button_mark("B", p1_ps()));
+    if (g_p2Text) snprintf(out, size_t(size), "%s", action_mark(1, "B"));
+    else if (p1_on_pad()) snprintf(out, size_t(size), "%s", action_mark(0, "B"));
     return r;
   }
   if (!g_p2Text && !p1_on_pad()) return r;
-  if (const char* mark = mark_of(binding, g_p2Text ? p2_ps() : p1_ps())) snprintf(out, size_t(size), "%s", mark);
+  if (const char* mark = mark_of(binding, g_p2Text)) snprintf(out, size_t(size), "%s", mark);
   return r;
 }
 
@@ -5058,7 +5263,7 @@ int __fastcall hook_key_of(int lc, const char* binding, char* out, int size) {  
 #endif
   if (GetCurrentThreadId() != g_mainThread || !binding) return n;
   if (!g_p2Text && (!n || !p1_on_pad())) return n;
-  if (const char* mark = mark_of(binding, g_p2Text ? p2_ps() : p1_ps())) snprintf(out, size_t(size), "%s", mark);
+  if (const char* mark = mark_of(binding, g_p2Text)) snprintf(out, size_t(size), "%s", mark);
   return n;
 }
 
@@ -5737,6 +5942,77 @@ void __fastcall hook_draw_old(uintptr_t* cmd) {  // 0x1401868f0
   g_origDrawOld(cmd);
   if (ours && g_oldTexture) at<uintptr_t>(0x1415e8ff0) = reinterpret_cast<uintptr_t>(g_oldImage);
 }
+#ifdef MW3SS_TEST
+// "!shot FILE": the picture the game has just finished, half as wide and high, as a BMP; also when the game's window cannot be seen.
+char g_shotPath[MAX_PATH] = "";
+volatile bool g_shotWanted = false;
+using Present_t = HRESULT(WINAPI*)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*);
+Present_t g_origPresent = nullptr;
+bool shot_save(IDirect3DDevice9* device) {
+  IDirect3DSurface9 *back = nullptr, *small = nullptr, *mem = nullptr;
+  D3DSURFACE_DESC d{};
+  D3DLOCKED_RECT r{};
+  bool ok = false;
+  if (SUCCEEDED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back)) && SUCCEEDED(back->GetDesc(&d))) {
+    const UINT w = d.Width / 2, h = d.Height / 2;
+    if (SUCCEEDED(device->CreateRenderTarget(w, h, D3DFMT_X8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE, &small, nullptr)) &&
+        SUCCEEDED(device->CreateOffscreenPlainSurface(w, h, D3DFMT_X8R8G8B8, D3DPOOL_SYSTEMMEM, &mem, nullptr)) &&
+        SUCCEEDED(device->StretchRect(back, nullptr, small, nullptr, D3DTEXF_LINEAR)) && SUCCEEDED(device->GetRenderTargetData(small, mem)) &&
+        SUCCEEDED(mem->LockRect(&r, nullptr, D3DLOCK_READONLY))) {
+      BITMAPFILEHEADER f{0x4d42, DWORD(sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER) + w * h * 4), 0, 0, DWORD(sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER))};
+      BITMAPINFOHEADER i{sizeof i, LONG(w), -LONG(h), 1, 32, BI_RGB};
+      if (FILE* o = fopen(g_shotPath, "wb")) {
+        fwrite(&f, sizeof f, 1, o), fwrite(&i, sizeof i, 1, o);
+        for (UINT y = 0; y < h; y++) fwrite(static_cast<const char*>(r.pBits) + y * r.Pitch, 4, w, o);
+        ok = !fclose(o);
+      }
+      mem->UnlockRect();
+    }
+  }
+  if (mem) mem->Release();
+  if (small) small->Release();
+  if (back) back->Release();
+  return ok;
+}
+HRESULT WINAPI hook_present(IDirect3DDevice9* device, const RECT* a, const RECT* b, HWND c, const RGNDATA* d) {
+  if (g_shotWanted) logf("shot %s", shot_save(device) ? "saved" : "FAILED"), g_shotWanted = false;
+  return g_origPresent(device, a, b, c, d);
+}
+using ChainPresent_t = HRESULT(WINAPI*)(IDirect3DSwapChain9*, const RECT*, const RECT*, HWND, const RGNDATA*, DWORD);
+ChainPresent_t g_origChainPresent = nullptr;
+HRESULT WINAPI hook_chain_present(IDirect3DSwapChain9* chain, const RECT* a, const RECT* b, HWND c, const RGNDATA* d, DWORD flags) {
+  IDirect3DDevice9* device = nullptr;
+  if (g_shotWanted && SUCCEEDED(chain->GetDevice(&device))) {
+    logf("shot %s", shot_save(device) ? "saved" : "FAILED");
+    g_shotWanted = false;
+    device->Release();
+  }
+  return g_origChainPresent(chain, a, b, c, d, flags);
+}
+void shot(const char* path) {
+  if (!g_origPresent) {
+    auto device = *reinterpret_cast<IDirect3DDevice9**>(at<uintptr_t>(0x14040ec20) + 0x110);
+    IDirect3DSwapChain9* chain = nullptr;
+    if (!device || FAILED(device->GetSwapChain(0, &chain))) return logf("shot: FAILED");
+    auto put = [](void* object, int n, void* hook) {
+      uintptr_t* slot = *reinterpret_cast<uintptr_t**>(object) + n;
+      const uintptr_t was = *slot;
+      DWORD old;
+      VirtualProtect(slot, sizeof *slot, PAGE_EXECUTE_READWRITE, &old);
+      *slot = reinterpret_cast<uintptr_t>(hook);
+      VirtualProtect(slot, sizeof *slot, old, &old);
+      return was;
+    };
+    g_origChainPresent = reinterpret_cast<ChainPresent_t>((*reinterpret_cast<uintptr_t**>(chain))[3]);  // before the hook can run
+    g_origPresent = reinterpret_cast<Present_t>((*reinterpret_cast<uintptr_t**>(device))[17]);
+    put(chain, 3, reinterpret_cast<void*>(hook_chain_present));
+    put(device, 17, reinterpret_cast<void*>(hook_present));
+    chain->Release();
+  }
+  snprintf(g_shotPath, sizeof g_shotPath, "%s", path);
+  g_shotWanted = true;
+}
+#endif
 void hook_before_reset() {  // 0x1401b9d00, called before the game resets the graphics device: nothing of ours may be left
   old_texture_free();
   reinterpret_cast<Void_t>(va(0x1401b9d00))();
@@ -6036,7 +6312,8 @@ void draw_p1_fov() {
   XPad p{};
   const bool pad = g_xget && p1_pad(p) && !g_p1Keyboard;
   char s[260];
-  const bool ps = p1_ps(), brief = fov_preview();
+  const int ps = p1_kind();
+  const bool brief = fov_preview();
   if (pad && brief) snprintf(s, sizeof s, "PLAYER 1:  %s %s FIELD OF VIEW %d    %s %s HUD SIZE %d", button_mark("LT", ps), button_mark("RT", ps), g_fov[0], button_mark("LS", ps), button_mark("RS", ps), g_hudSize);
   else if (pad)
     snprintf(s, sizeof s, "PLAYER 1:  %s %s look speed %d    %s aim assist %s    %s invert %s    %s %s view %d    %s %s HUD %d    %s rumble %s", button_mark("LB", ps), button_mark("RB", ps), g_sens[0],
@@ -6048,6 +6325,11 @@ void draw_p1_fov() {
   g_ox = fov_preview() ? float(r.x) : 0;
   hud_rect(30 * k, y, hud_width(s, 0.36f * k) + 28 * k, 36 * k, back);
   hud_text(s, 44 * k, y + 25 * k, 0.36f * k, white);
+  if (pad && !brief) {
+    snprintf(s, sizeof s, "%s sticks %s    %s buttons %s", button_mark("D-PAD LEFT", ps), kSticks[g_sticks[0]], button_mark("D-PAD RIGHT", ps), kButtons[g_buttons[0]]);
+    hud_rect(30 * k, y - 40 * k, hud_width(s, 0.36f * k) + 28 * k, 36 * k, back);
+    hud_text(s, 44 * k, y - 15 * k, 0.36f * k, white);
+  }
   g_ox = 0;
 }
 void draw_p2_menu() {
@@ -6058,28 +6340,33 @@ void draw_p2_menu() {
   const float bar[4] = {1, 1, 1, 0.16f}, hint[4] = {0.8f, 0.8f, 0.8f, 0.8f};
   hud_rect(float(r2.x), float(r2.y), float(r2.w), float(r2.h), dim);
   const float w = float(vid_w()) * 0.32f, x = float(r2.x) + (float(r2.w) - w) / 2;
-  hud_text("PLAYER 2 - PAUSED", x, y0 + 62 * k, 0.55f * k, white);
-  static const char* const names[M_COUNT] = {"RESUME", "LOOK SENSITIVITY", "INVERT LOOK", "AIM ASSIST", "FIELD OF VIEW", "HUD SIZE (BOTH)", "RUMBLE", "RESTART MISSION", "QUIT MISSION"};
+  hud_text("PLAYER 2 - PAUSED", x, y0 + 46 * k, 0.55f * k, white);
+  static const char* const names[M_COUNT] = {"RESUME", "LOOK SENSITIVITY", "INVERT LOOK", "AIM ASSIST", "STICKS", "BUTTONS", "FIELD OF VIEW", "HUD SIZE (BOTH)", "RUMBLE", "RESTART MISSION", "QUIT MISSION"};
   for (int i = 0; i < M_COUNT; i++) {
-    const float y = y0 + (94 + 26 * i) * k;
+    const float y = y0 + (76 + 24 * i) * k;
     const bool sel = i == g_menu.item;
-    if (sel) hud_rect(x - 10 * k, y - (line_in(0, 26, 0.38f)) * k, w + 20 * k, 26 * k, bar);
+    if (sel) hud_rect(x - 10 * k, y - (line_in(0, 24, 0.38f)) * k, w + 20 * k, 24 * k, bar);
     const bool ask = sel && g_menu.confirm;
     hud_text(ask ? (i == M_QUIT ? "QUIT FOR BOTH PLAYERS?" : "RESTART FOR BOTH PLAYERS?") : names[i], x, y, 0.38f * k,
              sel ? white : grey);
-    char v[16] = "";
+    char v[24] = "";
+    if (i == M_STICKS) snprintf(v, sizeof v, "%s", kSticks[g_sticks[1]]);
+    if (i == M_BUTTONS) snprintf(v, sizeof v, "%s", kButtons[g_buttons[1]]);
     if (i == M_SENS) snprintf(v, sizeof v, "%d", g_sens[1]);
     if (i == M_FOV) snprintf(v, sizeof v, "%d", g_fov[1]);
     if (i == M_RUMBLE) snprintf(v, sizeof v, "%s", g_rumble[1] ? "ON" : "OFF");
     if (i == M_HUD) snprintf(v, sizeof v, "%d", g_hudSize);
     if (i == M_INVERT) snprintf(v, sizeof v, "%s", g_invert[1] ? "ON" : "OFF");
     if (i == M_ASSIST) snprintf(v, sizeof v, "%s", g_assist[1] ? "ON" : "OFF");
-    if (v[0]) hud_text(v, x + w - 50 * k, y, 0.38f * k, sel ? white : grey);
+    if (v[0]) {  // short ones in a column, long ones up to the same right edge
+      const float right = x + w + 6 * k, wide = hud_width(v, 0.38f * k);
+      hud_text(v, wide > 56 * k ? right - wide : x + w - 50 * k, y, 0.38f * k, sel ? white : grey);
+    }
   }
-  const bool ps = p2_ps();  // a PlayStation pad read over HID
+  const int ps = p2_kind();
   char h[64];
   snprintf(h, sizeof h, g_menu.confirm ? "%s YES    %s NO" : "%s SELECT    %s BACK", button_mark("A", ps), button_mark("B", ps));
-  hud_text(g_p2.connected ? h : "CONNECT A CONTROLLER (PLAYER 1: PAUSE AND RESUME TO GO ON WITHOUT)", x, y0 + 328 * k, 0.28f * k, hint);
+  hud_text(g_p2.connected ? h : "CONNECT A CONTROLLER (PLAYER 1: PAUSE AND RESUME TO GO ON WITHOUT)", x, y0 + 346 * k, 0.28f * k, hint);
   const char* const told = "PLAYER 2 PAUSED THE GAME";
   hud_text(told, float(r1.x) + (float(r1.w) - hud_width(told, 0.32f * k)) / 2, side_by_side() ? float(r1.y) + float(r1.h) / 2 : float(r1.y + r1.h) - 24 * k, 0.32f * k, white);
 }
@@ -7174,7 +7461,7 @@ const char* shop_label(const char* text) {
   static char out[4][256];
   static int turn = 0;
   if (!g_shopText || !text || GetCurrentThreadId() != g_mainThread) return text;
-  const bool ps = g_shopText == 2 ? p2_ps() : p1_ps();
+  const int ps = g_shopText == 2 ? p2_kind() : p1_kind();
   if (g_shopText == 1 && !p1_on_pad()) return text;
   const size_t n = strlen(text);
   if (n < 2 || n > 200) return text;
@@ -7869,7 +8156,7 @@ void glyph_sheet() {
   if (!g_sheet) return;
   const float w = float(vid_w()), h = float(vid_h()), back[4] = {0.1f, 0.1f, 0.12f, 1}, white[4] = {1, 1, 1, 1};
   hud_rect(0, 0, w, h, back);
-  static const char* const rows[] = {"Xbox  \x01""A \x01""B \x01""C \x01""D \x01""i \x01""j \x01""k \x01""l \x01""z \x01""s end", "PS  \x01""a \x01""b \x01""c \x01""d \x01""e \x01""f \x01""g \x01""h \x01""y \x01""o end", "Pad  \x01""m \x01""n \x01""u \x01""v \x01""w \x01""x \x01""q end"};
+  static const char* const rows[] = {"Xbox  \x01""A \x01""B \x01""C \x01""D \x01""i \x01""j \x01""k \x01""l \x01""z \x01""s end", "Switch  \x01""A \x01""E \x01""F \x01""G \x01""I \x01""K \x01""J end", "PS  \x01""a \x01""b \x01""c \x01""d \x01""e \x01""f \x01""g \x01""h \x01""y \x01""o end", "Pad  \x01""m \x01""n \x01""u \x01""v \x01""w \x01""x \x01""q end"};
   float y = h * 0.08f;
   for (const float s : {0.3f, 0.5f, 0.75f, 1.2f})
     for (const char* r : rows) hud_text(r, w * 0.03f, y, s * h / 720, white), y += h * (0.022f + 0.058f * s);
@@ -7886,7 +8173,8 @@ void lobby_draw() {  // under the picture of the map
   auto box = [&](float x, float y, float w, float h, const float* c) { hud_rect(left + x * k, down + y * k, w * k, h * k, c); };
   auto text = [&](const char* s, float x, float y, float size, const float* c) { hud_text(s, left + x * k, down + y * k, size * k, c); };
   auto right = [&](const char* s, float x, float y, float size, const float* c) { hud_text(s, left + x * k - hud_width(s, size * k), down + y * k, size * k, c); };
-  const bool pad1 = p1_pad_connected(), ps2 = p2_ps();
+  const bool pad1 = p1_pad_connected();
+  const int ps2 = p2_kind();
   char s[200];
   float y = 438;
   // the two players
@@ -7945,7 +8233,7 @@ void lobby_draw() {  // under the picture of the map
     text("game's controller layout and choose the template GAMEPAD.", x0 + 14, y + 34, 0.28f, red);
   }
   if (!l.bothSince && can_swap()) {
-    snprintf(s, sizeof s, "%s SWAP CONTROLLERS", button_mark("Y", real_slot(g_p1Slot) >= 4));
+    snprintf(s, sizeof s, "%s SWAP CONTROLLERS", button_mark("Y", pad_kind(g_p1Slot)));
     right(s, x0 + w0 - 12, y + 16, 0.28f, grey);
   }
 }
@@ -7968,6 +8256,7 @@ void menu_frame() {
     g_skillGo[0] = g_skillGo[1] = 0;
   }
   if (state <= 1 && !g_local) lobby_menus();
+  net_lock_frame();
   pause_frame();
   shop_frame(g_local && state == 6);
   p1_share_button();
@@ -7999,7 +8288,7 @@ void hook_ui_draw() {  // 0x14008393c: 2D setup after the menus; draw the "playe
   if (g_p1Lost && !strcmp(raw_top_menu(), "pausedmenu")) {
     const float k = hud_k(), H = float(vid_h()), W = float(vid_w()), c[4] = {1, 1, 1, 0.95f}, bg[4] = {0, 0, 0, 0.6f};
     char text[160];
-    snprintf(text, sizeof text, "PLAYER 1: CONNECT A CONTROLLER  (PLAYER 2: %s TO GO ON WITHOUT)", button_mark("START", p2_ps()));
+    snprintf(text, sizeof text, "PLAYER 1: CONNECT A CONTROLLER  (PLAYER 2: %s TO GO ON WITHOUT)", button_mark("START", p2_kind()));
     hud_rect(0, H - 40 * k, W, 40 * k, bg);
     hud_text(text, (W - hud_width(text, 0.38f * k)) / 2, H - 13 * k, 0.38f * k, c);
   }
@@ -8270,6 +8559,11 @@ void mod_command(char* line) {
     at<int>(ps + 0x154) = 10;
     at<int>(ps + 0x158) = 40;
     at<int>(ps + 0x14c)++;
+  } else if (!strcmp(line, "!shot") && arg) {
+    shot(arg);
+  } else if (!strcmp(line, "!layout") && arg) {  // "!layout PLAYER STICKS BUTTONS"
+    int who = 1, s = 0, b = 0;
+    if (sscanf(arg, "%d %d %d", &who, &s, &b) == 3 && who >= 1 && who <= 2) g_sticks[who - 1] = s % kStickN, g_buttons[who - 1] = b % kButtonN, logf("layout %d: %s, %s", who, kSticks[s % kStickN], kButtons[b % kButtonN]);
   } else if (!strcmp(line, "!join")) {  // as after "SPLIT SCREEN" in the menu
     g_p2Joined = true;
   } else if (!strcmp(line, "!cs") && arg) {  // where a text stands in the list of config strings
@@ -8485,6 +8779,7 @@ bool install_all() {  // false: split screen cannot work
   needed("player 2 hooks", install_m1());
   needed("split-screen hooks", install_m3());
   needed("menu hooks", install_m5());
+  logf("offline lock: %s", install_net_lock() ? "ok" : "FAILED");
   logf("sound hooks: %s", install_sound() ? "ok" : "FAILED");
   logf("listener hooks: %s", install_ears() ? "ok" : "FAILED");
   logf("server command hook: %s", install_svcmd() ? "ok" : "FAILED");
