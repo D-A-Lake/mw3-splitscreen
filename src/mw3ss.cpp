@@ -6101,12 +6101,20 @@ void __fastcall hook_pip_scene(uintptr_t a1, uintptr_t parms, uintptr_t a3, uint
   reinterpret_cast<DrawScene_t>(va(0x1401d7f70))(a1, parms, a3, a4);
 }
 typedef void(__fastcall* DrawMain_t)(uintptr_t a1, uintptr_t view, uintptr_t parms, uintptr_t a4, uintptr_t a5);
-void __fastcall hook_main_scene(uintptr_t a1, uintptr_t view, uintptr_t parms, uintptr_t a4, uintptr_t a5) {  // 0x1401d86a3: log only
+// The soft shadows in corners (r_ssao) are made for the main camera only (0x140197670). With player 1 on the right they made that
+// half nearly black. Split screen goes without them, for both players alike.
+// The game copies the setting into the view while it draws (0x1401d92ba, 0x1401d9314), so it is only 0 for that long.
+bool g_keepSsao = false;  // "!ssao 1", test builds: as the game does it
+void __fastcall hook_main_scene(uintptr_t a1, uintptr_t view, uintptr_t parms, uintptr_t a4, uintptr_t a5) {  // 0x1401d86a3
 #ifdef MW3SS_TEST
   const Timed t(1);
 #endif
   if (g_viewLog & 1) { g_viewLog &= ~1; log_view("P1", parms, a4); }
+  const uintptr_t ssao = g_split && !g_keepSsao ? at<uintptr_t>(0x1415e69c0) : 0;
+  const int was = ssao ? *reinterpret_cast<int*>(ssao + 0x10) : 0;
+  if (ssao) *reinterpret_cast<int*>(ssao + 0x10) = 0;
   reinterpret_cast<DrawMain_t>(va(0x1401d7480))(a1, view, parms, a4, a5);
+  if (ssao) *reinterpret_cast<int*>(ssao + 0x10) = was;
 }
 
 // Things a mission hides from or shows to one player only (its own drone, the arms of a dog attack): the game adds those
@@ -7740,9 +7748,9 @@ void lobby_menus() {  // every frame at the menus
   if (!strcmp(top, "main_specops")) add_split_button(raw_top_menu_ptr());
   {
     XPad p{};
-    const WORD now = lobby_page() && !popup_up() && pad_read(g_p1Slot, p) ? p.buttons : 0xFFFF;
-    const bool swap = now & ~g_lobbyWas & X_Y;
-    g_lobbyWas = now;
+    const bool live = lobby_page() && !popup_up() && pad_read(g_p1Slot, p);
+    const bool swap = live && (p.buttons & ~g_lobbyWas & X_Y);
+    g_lobbyWas = live ? p.buttons : 0xFFFF;  // all held: what is down when it goes on is no new press
     if (swap) swap_pads();
   }
   const bool page = lobby_page(), want = page && strstr(top, "mission");
@@ -8224,6 +8232,8 @@ void mod_command(char* line) {
     g_p1Hid = *arg == '1';
   } else if (!strcmp(line, "!grain") && arg) {
     sscanf(arg, "%f %f", &g_grain[0], &g_grain[1]);
+  } else if (!strcmp(line, "!ssao") && arg) {  // 1: the soft shadows in corners as the game makes them
+    g_keepSsao = atoi(arg) != 0;
   } else if (!strcmp(line, "!nvglow") && arg) {
     sscanf(arg, "%f %f", &g_nightGlow[0], &g_nightGlow[1]);
   } else if (!strcmp(line, "!glow") && arg) {  // width of player 2's glow, 1 = as player 1's

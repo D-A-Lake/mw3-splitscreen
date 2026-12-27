@@ -14,10 +14,14 @@
 - Steam can turn a controller into a keyboard for this game and hide it from the mod. The lobby says so now, and what to choose in Steam
 - Gone with IW-Pad: its rows in the options, and its console style HUD when playing alone
 - A test program tries all hooks on a copy of the game in memory (`build-msvc.cmd check`); the mod can be built with Visual Studio 2022
+- Side by side with player 1 on the right: their half is no longer nearly black. The game's soft shadows in corners (SSAO) did that. It only makes them
+  for player 1, so split screen goes without them now; the setting itself stays as it is
+- Opening a window for the difficulty, or leaving the lobby, no longer swaps the two controllers
 - On screens narrower than 16:9 the lobby's panel stands exactly below the picture of the map
 - Tried in the game (2560 x 1600, a wired Xbox 360 pad for player 1, made-up input for player 2): the menus with the pad alone, Terminal from the lobby into the
   first wave, both windows for the difficulty and a mission with two different ones, about 105 pictures a second
-- Not tried in the game: two real controllers, a whole match, the PlayStation pad for player 1, vehicles and missiles with player 1's pad,
+- Tried with two real Xbox controllers: Terminal for a few minutes, and Stay Sharp side by side
+- Not tried in the game: a whole match, the PlayStation pad for player 1, vehicles and missiles with player 1's pad,
   swapping the roles with A, the lobby's notice about Steam
 - Aiming with a real Xbox 360 pad as player 1 felt right to the one player who tried it, with the numbers as they are
 - Not checked against a video of the console: the turn speeds (260 and 90 degrees a second, 90 and 55 while aiming) and the numbers of the aim assist. They are
