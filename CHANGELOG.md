@@ -2,7 +2,8 @@
 
 ## Not released yet
 
-From the original project. What was tried there was tried by its author, not yet in this version:
+From the original project. The shouts were tried in this version, too, on Dome with simulated players 2000 units apart: 4 of 16 came from farther than 1500 units
+from player 1, and none of 11 with the change switched off. Not tried here: the last grenade, and a long mission with much radio:
 
 - Enemies beside player 2 alone were silent: the game lets soldiers shout only near player 1. Now it is the nearer of the two players that counts (tried in Survival: before, none of 26 shouts came from
   farther than 1500 units from player 1; now enemies 33 units from player 2 and 2080 from player 1 shout). The same for a dying soldier's last grenade, which is not dropped right beside a player (not tried in play)
