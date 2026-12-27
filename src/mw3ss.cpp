@@ -457,22 +457,36 @@ bool pad_read(int slot, XPad& out) {
 }
 // Are two pads one, seen in two ways? They go down at the same moment, four times in a row, with the sticks alike.
 // (The same buttons were not enough: two players in a menu do that at times, and player 2's pad was gone until it was plugged in again.)
+// Four presses were not enough either: it happened in a mission. So there it takes twelve, and what one pad can never do, two
+// different things at once, proves that there are two. That holds until one is unplugged, and also takes back a wrong guess.
 struct PadTwin {
   int same = 0;
+  bool again = false;  // it was one pad until it was unplugged
+  bool two = false;    // proved: two pads
+  DWORD both = 0;      // since when both are in use for different things
   WORD was[2] = {};
   DWORD since[2] = {}, apart = 0;  // apart: since when the two differ
   bool seen[2] = {};               // these buttons of the one were met by the other
 };
-bool pads_alike(PadTwin& t, const XPad& a, const XPad& b) {  // once per picture
-  DWORD now = GetTickCount();
+bool pad_busy(const XPad& p) {
+  auto moved = [](SHORT v) { return v > 12000 || v < -12000; };
+  return p.buttons || moved(p.lx) || moved(p.ly) || moved(p.rx) || moved(p.ry);
+}
+bool pads_alike(PadTwin& t, const XPad& a, const XPad& b, DWORD now = GetTickCount()) {  // once per picture
   if (!now) now = 1;
+  // One pad seen twice may be late by a moment, have another curve for its sticks, or be silent on one side (Steam's own menus).
+  const int sticks = abs(a.lx - b.lx) + abs(a.ly - b.ly) + abs(a.rx - b.rx) + abs(a.ry - b.ry);
+  if (!pad_busy(a) || !pad_busy(b) || (a.buttons == b.buttons && sticks <= 0x8000)) t.both = 0;
+  else if (!t.both) t.both = now;
+  else if (now - t.both > 300) t.two = true;
+  if (t.two) return false;
   const WORD is[2] = {a.buttons, b.buttons};
   for (int k = 0; k < 2; k++) {
     if (is[k] == t.was[k]) continue;
     if (t.was[k] && !t.seen[k]) t.same = 0;  // a press of one pad only
     t.was[k] = is[k], t.since[k] = now, t.seen[k] = false;
   }
-  if (is[0] != is[1] || abs(a.lx - b.lx) + abs(a.ly - b.ly) + abs(a.rx - b.rx) + abs(a.ry - b.ry) > 0x4000) {
+  if (is[0] != is[1] || sticks > 0x4000) {
     // for a moment: one is read later than the other. Longer: another player's pad
     if (!t.apart) t.apart = now;
     else if (now - t.apart > 150) t.same = 0;
@@ -481,7 +495,7 @@ bool pads_alike(PadTwin& t, const XPad& a, const XPad& b) {  // once per picture
   t.apart = 0;
   if (is[0] && !t.seen[0] && !t.seen[1]) t.same = abs(int(t.since[0] - t.since[1])) <= 80 ? t.same + 1 : 0;
   t.seen[0] = t.seen[1] = true;
-  return t.same >= 4;
+  return t.same >= (g_local && !t.again ? 12 : 4);
 }
 // Another program may make a second PlayStation pad of one.
 bool hid_is_double() {
@@ -492,7 +506,9 @@ bool hid_is_double() {
     twin = PadTwin{};
     return yes = false;
   }
-  if (!yes && pads_alike(twin, a, b)) yes = true, logf("both PlayStation pads are the same one");
+  const bool alike = pads_alike(twin, a, b);
+  if (!yes && alike) yes = true, logf("both PlayStation pads are the same one");
+  if (yes && twin.two) yes = false, logf("there are two PlayStation pads after all");
   return yes;
 }
 bool g_p1Lost = false;  // player 1's controller dropped out during a mission
@@ -1132,10 +1148,13 @@ bool hid_is_p1() {
   }
   if (!pad_read(g_p2Raw, hid)) {
     before |= yes;
-    twin = PadTwin{before ? 3 : 0};
+    twin = PadTwin{before ? 3 : 0, before};
     return yes = false;
   }
-  if (!yes && pad_read(mine, one) && pads_alike(twin, one, hid)) logf("the PlayStation pad is player 1's"), yes = true;
+  if (!pad_read(mine, one)) return yes;
+  const bool alike = pads_alike(twin, one, hid);
+  if (!yes && alike) logf("the PlayStation pad is player 1's"), yes = true;
+  if (yes && twin.two) logf("the PlayStation pad is another one than player 1's"), yes = before = false;
   return yes;
 }
 void rumble_frame();
@@ -4385,6 +4404,30 @@ void move_hud_items(uintptr_t list, const uint8_t* place, const Half& r) {
   }
 }
 
+// Blood and dirt on the "glass" (fullscreen_bloodsplat_*, fullscreen_dirt_*): the script puts them in the middle, a bit larger than
+// a whole 16:9 screen of 853 by 480 units. In a half they were too wide or not high enough: here they cover the half as they did the screen.
+struct FittedItem { int* at; int was[42]; };
+bool fit_screen_item(int* e, const float* p, const Half& r) {
+  if (e[0] != 4 || e[11] != 0x22) return false;
+  const float fx = float(r.w) / p[0] / (480.f * 16.f / 9.f), fy = float(r.h) / p[1] / 480.f;
+  float* q = reinterpret_cast<float*>(e);
+  for (const int i : {1, 24}) q[i] *= fx, q[i + 1] *= fy;  // place, and where it is moving from
+  for (const int i : {17, 20}) e[i] = int(float(e[i]) * fx + 0.5f), e[i + 1] = int(float(e[i + 1]) * fy + 0.5f);  // size, and the size it had
+  return true;
+}
+int fit_screen_items(int* list, const uint8_t* place, const Half& r, FittedItem* kept, int room) {  // kept: to put them back
+  int n = 0;
+  for (int i = 0; i < 256 && list[0] && n < room; i++, list += 0xa8 / 4) {
+    if (list[0] != 4 || !at<uint16_t>(0x1406dff62 + uintptr_t(0x11df + list[0x13]) * 2)) continue;
+    const char* picture = reinterpret_cast<const char* (*)(int)>(va(0x140078c20))(0x11df + list[0x13]);
+    if (!picture || strncmp(picture, "fullscreen_", 11)) continue;
+    kept[n].at = list;
+    memcpy(kept[n].was, list, 0xa8);
+    if (fit_screen_item(list, reinterpret_cast<const float*>(place), r)) n++;
+  }
+  return n;
+}
+
 // Revive marker: the script keeps an icon attached to the partner and gives it the revive picture when they go down,
 // but leaves it invisible here. Show it while the partner is down. list: a player's script HUD items.
 void show_revive_icon(int* list, int partner, uintptr_t partnerPs) {
@@ -4449,7 +4492,10 @@ void hook_draw_2d(int lc, float* org, float* axis) {
     memcpy(saved[i], reinterpret_cast<void*>(va(places[i])), 0x70);
     memcpy(reinterpret_cast<void*>(va(places[i])), top, 0x70);
   }
+  static FittedItem fitted[16];
+  const int fits = g_local ? fit_screen_items(reinterpret_cast<int*>(va(0x14052a084 + 0x548)), top, half_of(1), fitted, 16) : 0;
   orig(lc, org, axis);
+  for (int i = 0; i < fits; i++) memcpy(fitted[i].at, fitted[i].was, 0xa8);  // the same list is drawn again until the next one comes
   if (fov_preview()) at<float>(0x14062d034) = 0.f;  // the blur behind an open menu; player 2's picture reads it, too
   for (int i = 0; i < 3; i++) memcpy(reinterpret_cast<void*>(va(places[i])), saved[i], 0x70);
 }
@@ -5270,6 +5316,8 @@ void draw_p2_script_hud(uintptr_t ps) {
     }
   }
   move_hud_items(reinterpret_cast<uintptr_t>(cgPs) + kHudOffset, half, r);
+  static FittedItem fitted[16];
+  fit_screen_items(reinterpret_cast<int*>(cgPs + kHudOffset), half, r, fitted, 16);  // a copy of the list: nothing to put back
 
   memcpy(savedView, view, sizeof savedView);
   int* vp = reinterpret_cast<int*>(view);
@@ -5295,7 +5343,10 @@ void draw_p2_script_hud(uintptr_t ps) {
     at<int>(0x1405469a8) = at<int>(ps + 0x51c);
     at<int>(0x1405469ac) = at<int>(ps + 0x51c) ? at<int>(ps + 0x520) : 0;
   }
+  using Clip_t = void(__fastcall*)(int x, int y, int w, int h);
+  reinterpret_cast<Clip_t>(va(0x1401d2a30))(r.x, r.y, r.w, r.h);  // blood on player 2's screen reached into player 1's half
   for (int pass = 0; pass < 3; pass++) reinterpret_cast<IntIntFn_t>(va(0x1400455b0))(0, pass);
+  reinterpret_cast<Clip_t>(va(0x1401d2a30))(0, 0, vid_w(), vid_h());
   {  // the objectives' own markers with the distance (0x14003aa90): each has a place on the screen that is eased from frame to frame
     static uint64_t mine[32];
     uint64_t theirs[32];
@@ -5636,6 +5687,12 @@ void hook_old_quad(void* material, float x, float y, float w, float h, float u, 
     const float du = float(r.x) / float(vid_w()), dv = float(r.y) / float(vid_h());
     u += du, u2 += du, v += dv, v2 += dv;
   }
+  reinterpret_cast<void (*)(void*, float, float, float, float, float, float, float, float, uint32_t, int)>(va(0x140188750))(material, x, y, w, h, u, v, u2, v2, rgba, pass);
+}
+// The edge of the night vision goggles is drawn like a copy of the whole screen: each half got its part of one big picture, round at
+// the outer corners and straight in the middle of the screen. Here each half gets the whole picture.
+void hook_screen_quad(void* material, float x, float y, float w, float h, float u, float v, float u2, float v2, uint32_t rgba, int pass) {  // 0x14018bdc3
+  if (g_split && material == at<void*>(0x141887e08)) u = v = 0.f, u2 = v2 = 1.f;  // nightvision_overlay_goggles_grain
   reinterpret_cast<void (*)(void*, float, float, float, float, float, float, float, float, uint32_t, int)>(va(0x140188750))(material, x, y, w, h, u, v, u2, v2, rgba, pass);
 }
 void __fastcall hook_copy_screen(uintptr_t* cmd) {  // 0x14018a780
@@ -6230,6 +6287,7 @@ bool install_m3() {
   static const uint8_t copyScreen[] = {0x48, 0x89, 0x6c, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18};
   for (const uintptr_t site : {0x1401868b0, 0x140186a2a})
     if (!patch_call(site, 0x140188750, reinterpret_cast<void*>(hook_old_quad))) logf("old picture of a half: FAILED");
+  if (!patch_call(0x14018bdc3, 0x140188750, reinterpret_cast<void*>(hook_screen_quad))) logf("edge of the goggles: FAILED");
   static const uint8_t damaged[7] = {0x48, 0x8b, 0xc4, 0x48, 0x89, 0x58, 0x08};
   logf("numbers of the players: %s", (g_origDamage = reinterpret_cast<DamageFn_t>(detour(0x14012c280, damaged, sizeof damaged, reinterpret_cast<void*>(hook_damage_done), &g_origDamage))) ? "ok" : "FAILED");
   g_origCopyScreen = reinterpret_cast<DrawCommand_t>(detour(0x14018a780, copyScreen, sizeof copyScreen, reinterpret_cast<void*>(hook_copy_screen), &g_origCopyScreen));

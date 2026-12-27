@@ -31,6 +31,73 @@ void put_curve(int n) {  // as the game has it in memory, with numbers made up f
   VirtualProtect(k, sizeof knots, PAGE_READWRITE, &old);
   memcpy(k, knots, sizeof knots);
 }
+// Two pads, picture by picture (60 a second), on a clock of their own.
+struct Pads {
+  PadTwin t;
+  DWORD now = 1000;
+  bool one = false;  // taken for a single pad at some time
+  void run(const XPad& a, const XPad& b, int ms) {
+    for (int i = 0; i < ms; i += 16) one |= pads_alike(t, a, b, now += 16);
+  }
+  void press(WORD x, WORD y) {
+    XPad a{}, b{};
+    a.buttons = x, b.buttons = y;
+    run(a, b, 100), run(XPad{}, XPad{}, 200);
+  }
+};
+XPad g_xi{};  // what XInput answers for the first pad
+DWORD WINAPI fake_xinput(DWORD slot, XPad* out) {
+  if (slot) return ERROR_DEVICE_NOT_CONNECTED;
+  *out = g_xi;
+  return ERROR_SUCCESS;
+}
+bool two_real(const XPad& xbox, const XPad& ps, int ms) {  // the same through the mod's own reading, in real time
+  bool is = false;
+  g_xi = xbox;
+  for (const DWORD end = GetTickCount() + ms; int(end - GetTickCount()) > 0; Sleep(5)) {
+    EnterCriticalSection(&g_hid[0].lock);
+    g_hid[0].state = ps, g_hid[0].open = true, g_hid[0].lastReport = GetTickCount();
+    LeaveCriticalSection(&g_hid[0].lock);
+    is = hid_is_p1();
+  }
+  return is;
+}
+void check_pads() {
+  XPad walk{}, look{}, a{};
+  walk.ly = 30000, look.rx = -28000, a.buttons = X_A;
+  const WORD keys[] = {X_A, X_B, X_X, X_START};
+  g_local = false;
+  Pads twin;
+  for (int i = 0; i < 4; i++) twin.press(keys[i], keys[i]);
+  check(twin.one, "one pad seen twice: known after four presses");
+  Pads late;  // one side 48 ms behind, with another curve for the stick, for a long time
+  for (int i = 0; i < 300; i++) {
+    XPad p{}, was = i % 2 ? walk : look, q;
+    p = i % 2 ? look : walk, p.buttons = keys[i % 4], was.buttons = keys[(i + 3) % 4];
+    q = p, q.ly = SHORT(q.ly * 0.7f), q.rx = SHORT(q.rx * 0.7f), was.ly = SHORT(was.ly * 0.7f), was.rx = SHORT(was.rx * 0.7f);
+    late.run(p, was, 48), late.run(p, q, 250);
+  }
+  check(!late.t.two, "one pad seen twice, late and with another curve: never taken for two");
+  Pads quiet;
+  quiet.run(walk, XPad{}, 5000);
+  check(!quiet.t.two, "one side silent proves nothing");
+  g_local = true;
+  Pads mission;
+  for (int i = 0; i < 8; i++) mission.press(keys[i % 4], keys[i % 4]);
+  check(!mission.one, "in a mission: the same button eight times on two pads");
+  Pads players;
+  players.run(walk, look, 500);
+  for (int i = 0; i < 40; i++) players.press(keys[i % 4], keys[i % 4]);
+  check(players.t.two && !players.one, "used for different things once: two pads, whatever is pressed later");
+
+  for (HidPad& pad : g_hid) InitializeCriticalSection(&pad.lock);
+  g_xget = fake_xinput, g_two = true, g_p1Slot = 0, g_p2Raw = 4, g_local = false;
+  bool taken = false;
+  for (int i = 0; i < 5; i++) taken = two_real(a, a, 60), taken |= two_real(XPad{}, XPad{}, 60);
+  check(taken, "Xbox and PlayStation pad in step in the lobby: taken for one");
+  check(!two_real(walk, look, 500), "and given back once both players do different things");
+  g_two = false, g_p1Slot = -1, g_xget = nullptr;
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -89,6 +156,20 @@ int main(int argc, char** argv) {
   rest(0), rest(1);
   turn_for(0, right, 0, 1, 1, 60), turn_for(1, right, 0, 1, 1, 60);
   check(near_to(turn_for(0, right, 0, 1, 1, 60) * 4, turn_for(1, right, 0, 1, 1, 60), 2), "each player's own speed");
+
+  check_pads();
+
+  {  // blood on the screen, as the game had it for player 2 (1011 by 568 in the middle), in a left half of 1280 by 1600
+    int e[42] = {};
+    float* q = reinterpret_cast<float*>(e);
+    e[0] = 4, e[11] = 0x22, e[17] = e[20] = 1011, e[18] = e[21] = 568, q[2] = 24.f;
+    const float place[2] = {1600.f / 960.f, 1600.f / 960.f};
+    check(fit_screen_item(e, place, Half{0, 0, 1280, 1600}), "blood on the screen: found");
+    const float w = float(e[17]) * place[0] / 1280.f, h = float(e[18]) * place[1] / 1600.f;
+    check(near_to(w, 1011.f / 853.3f, 0.01f) && near_to(h, 568.f / 480.f, 0.01f) && near_to(q[2], 48.f, 0.1f) && e[20] == e[17], "covers the half as it covered the whole screen");
+    e[11] = 0x44;
+    check(!fit_screen_item(e, place, Half{0, 0, 1280, 1600}), "pictures that fit already are left alone");
+  }
 
   g_lobby.skill[0] = 3, g_lobby.skill[1] = 0;
   check(lobby_skill(0) == 3 && lobby_skill(1) == 3, "player 2's difficulty goes with player 1's");
