@@ -30,6 +30,20 @@ Download `mw3-splitscreen-setup` from the [latest release](https://github.com/ni
 game through Steam, installs everything and makes a shortcut. Windows may warn that it does not know the program (it is
 not signed). There is also a zip to copy by hand. Nothing else is needed.
 
+## Controllers and Steam Input
+
+The mod reads the controllers itself, for both players. It needs neither IW-Pad nor Steam Input.
+
+**On Windows with Xbox controllers, turn Steam Input off for this game:** in Steam, right-click the game > Properties > Controller,
+and choose "Disable Steam Input". Tried with two Xbox controllers.
+
+Left on, Steam may turn a controller into a keyboard and mouse for this game and hide it from the mod. Signs of that: a stick moves the
+mouse pointer in the menus, or both controllers steer the same soldier.
+
+- PlayStation 4 and 5 controllers are read directly too, by cable or Bluetooth (not yet tried for player 1).
+- Nintendo controllers cannot be read directly. They need Steam Input on, with the "Gamepad" template as the controller layout (not yet tried).
+- On Linux, use Steam Input with a gamepad layout for each controller.
+
 ## How it works
 
 - `src/launcher.cpp` (`mw3ss.exe`): starts `iw5sp.exe` and loads `mw3ss.dll`.
