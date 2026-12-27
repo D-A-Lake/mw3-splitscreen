@@ -1,5 +1,13 @@
 # Changes
 
+## Not released yet
+
+From the original project. What was tried there was tried by its author, not yet in this version:
+
+- Enemies beside player 2 alone were silent: the game lets soldiers shout only near player 1. Now it is the nearer of the two players that counts (tried in Survival: before, none of 26 shouts came from
+  farther than 1500 units from player 1; now enemies 33 units from player 2 and 2080 from player 1 shout). The same for a dying soldier's last grenade, which is not dropped right beside a player (not tried in play)
+- The voice on the radio could fall silent for good after a line: about half of the lines never told the mission that they were over. All do now (seen in four missions; a mission that had fallen silent was only seen in MW2, whose code is the same)
+
 ## v0.7.1 (2026-12-27)
 
 - Fixed: at the end of a mission the window about new stars, and the summary under it, stood in player 1's half and partly outside the screen when that was the right one.
