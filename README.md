@@ -24,11 +24,11 @@ Play offline: the 64-bit MW3 still has remote code execution bugs in Special Ops
 
 ## Install
 
-On Linux (SteamOS, Steam Deck, Steam Machine): `mw3-splitscreen-linux-installer.sh` from the [releases](https://github.com/niclolxd/mw3-splitscreen/releases).
-
-Download `mw3-splitscreen-setup` from the [latest release](https://github.com/niclolxd/mw3-splitscreen/releases) and run it: it finds the
+Download `mw3-splitscreen-setup` from the [latest release](../../releases/latest) and run it: it finds the
 game through Steam, installs everything and makes a shortcut. Windows may warn that it does not know the program (it is
-not signed). There is also a zip to copy by hand. Nothing else is needed.
+not signed). It is a single file; nothing has to be compiled, and nothing else is needed. Run it again to update or to uninstall.
+
+There is no Linux installer for this version yet.
 
 ## Controllers and Steam Input
 
@@ -52,7 +52,7 @@ mouse pointer in the menus, or both controllers steer the same soldier.
 - `FEASIBILITY.md` and `reports/` hold the reverse-engineering notes for each milestone.
 - `src/setup.cpp`: the setup program.
 - Build: `sh build.sh` (llvm-mingw), with test commands: `sh build.sh test`. Package: `sh tools/package.sh VERSION`.
-  With Visual Studio 2022: `build-msvc.cmd`, and `build-msvc.cmd test`.
+  With Visual Studio 2022: `build-msvc.cmd`, and `build-msvc.cmd test`. The setup program: `build-msvc.cmd setup VERSION`.
 - `tests/check.cpp`: tries all hooks on a copy of `iw5sp.exe` in memory, without starting the game (`build-msvc.cmd check`).
 
 This repository holds only original code, patches and notes. It contains no game files: you need your own copy
@@ -62,7 +62,7 @@ The mod stands on its own feet: [docs/PRINCIPLES.md](docs/PRINCIPLES.md).
 
 ## Bug reports
 
-Please use the form under [Issues](https://github.com/niclolxd/mw3-splitscreen/issues/new/choose) and add the file `mw3ss.log` from the game folder.
+Please use the form under [Issues](../../issues/new/choose) and add the file `mw3ss.log` from the game folder.
 
 ## Contributions
 

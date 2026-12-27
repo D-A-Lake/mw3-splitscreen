@@ -1,6 +1,6 @@
 # Changes
 
-## Not released yet
+## v0.6.0 (2026-12-27)
 
 - **Terminal and the other later Survival maps**: the game keeps them on a page of its own, where SPLIT SCREEN led nowhere. The lobby works there now, too
 - **The console's own windows** for two players on one screen are back: difficulty of player 1 and of player 2. They were
@@ -13,6 +13,7 @@
 - When the game is not the version the mod was made for, split screen is switched off and a window says so. Before, only the log did, and the mission could crash
 - Steam can turn a controller into a keyboard for this game and hide it from the mod. The lobby says so now, and what to choose in Steam
 - Gone with IW-Pad: its rows in the options, and its console style HUD when playing alone
+- The setup program can be built with Visual Studio 2022, too (`build-msvc.cmd setup VERSION`)
 - A test program tries all hooks on a copy of the game in memory (`build-msvc.cmd check`); the mod can be built with Visual Studio 2022
 - Side by side with player 1 on the right: their half is no longer nearly black. The game's soft shadows in corners (SSAO) did that. It only makes them
   for player 1, so split screen goes without them now; the setting itself stays as it is
@@ -27,7 +28,7 @@
 - Aiming with a real Xbox 360 pad as player 1 felt right to the one player who tried it, with the numbers as they are
 - Not checked against a video of the console: the turn speeds (260 and 90 degrees a second, 90 and 55 while aiming) and the numbers of the aim assist. They are
   from memory of older console versions of this engine, not confirmed for this game. All stand together in `AimNumbers`; test builds change them while playing (`!aim yaw 260`)
-- The setup without windows and the Linux installer were tried on a made-up game folder on Windows only. Not tried: the windows of the setup, Linux itself, `tools/package.sh`
+- The setup without windows and the Linux installer were tried on a made-up game folder on Windows only. Not tried: installing through the windows of the setup, Linux itself, `tools/package.sh`
 - Buttons have the size they have on the consoles (taken from the fonts of MW2 on the PS3, the same engine). The round Xbox buttons are as large as the PlayStation ones
 - The corner with the ammo is laid out as in a video of the console: the D-pad on the right, always there, the ammo on a line to its left, the grenades below it
 - The arrow of the mouse is above our lobby, no longer below it; texts stand in the middle of the highlighted line
