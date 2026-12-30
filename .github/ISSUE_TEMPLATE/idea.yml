@@ -1,0 +1,13 @@
+name: Idea
+description: Something the mod could do better
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Everything here is public: please leave out names, e-mail addresses and the like. Not every idea gets an answer.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help you, and when would you use it?
+    validations:
+      required: true

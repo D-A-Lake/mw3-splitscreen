@@ -66,8 +66,9 @@ The mod stands on its own feet: [docs/PRINCIPLES.md](docs/PRINCIPLES.md).
 
 ## Bug reports
 
-Please use the form under [Issues](../../issues/new/choose) and add the file `mw3ss.log` from the game folder.
+Please use the form under [Issues](../../issues/new/choose) and add the file `mw3ss.log` from the game folder. Ideas are welcome there too.
 
 ## Contributions
 
-This is a personal project and does not accept outside contributions (pull requests are not reviewed or merged).
+Pull requests that address an [issue](../../issues) are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how to build, try
+and send a change.
