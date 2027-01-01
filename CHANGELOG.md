@@ -17,20 +17,11 @@ Fixed the same way, checked against the game's scripts but not seen in play:
 
 Left as they are: the bodies of the distant soldiers in Survival who are only scenery vanish when player 1 does not see them, and a grenade aimed at a comrade may be aimed at player 1 instead.
 
-The controller prompts that were drawn in split screen only now also work in online co-op, one screen each with a friend:
-Survival's ready-up prompt shows B / Circle, picking a gun up from the ground says Hold, reload names the player's own
-button, and driving and boats ask for the left stick. B at the ready-up prompt sends its answer straight away online
-(split screen still goes through the shop's reply path). None of this was seen in play: the game was not found on this
-computer, so only the build was checked. Not tried: online co-op as host and as guest; whether a guest's own game answers
-the ready-up command sent from its own process; whether the game's own skip (X / Square) already answers the Survival
-prompt without the mod. The build script now finds Visual Studio 2026 as well as 2022.
-
-The same prompts now also apply when playing alone. The general prompts already showed the controller's buttons in
-single player; the special cases were tied to a co-op session and are not any more: picking a gun up from the ground
-says Hold, reload names the player's own button, driving and boats ask for the left stick, and Survival's ready-up
-prompt shows B / Circle. B at the ready-up prompt works as before when playing alone (the game's own skip answers it;
-no extra command is sent). Keyboard players see no change: these prompts only appear with a controller. Not tried in
-play: single player Survival, and the single player campaign's pickup and reload prompts.
+The controller prompts that were drawn in split screen only now also appear when playing alone and in online co-op: Survival's ready-up prompt shows B / Circle,
+picking a gun up from the ground says Hold, reload names the player's own button, and driving and boats ask for the left stick. Alone or online, B at the
+ready-up prompt runs the game's own "skip", as F5 or Back do. The shops' "Press" and the press to open them stay split screen only. Keyboard players see no change.
+None of this was tried in play: single player Survival and campaign, online co-op as host and as guest. Online, how long a button must be held is up to the
+host's game, so a guest's "Hold" may not match. The build script now finds Visual Studio 2026 as well as 2022.
 
 ## v0.7.2 (2026-12-27)
 

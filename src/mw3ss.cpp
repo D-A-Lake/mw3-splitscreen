@@ -4712,7 +4712,7 @@ char __fastcall hook_menu_paint(uintptr_t dc, uintptr_t menu) {
   }
   const char* menuName = *reinterpret_cast<const char* const*>(menu + 8);
   if (g_split && classic() && !g_half && dc == va(0x14062d000) && menuName && !strcmp(menuName, "minimap")) return 0;  // outside the picture: later, see draw_p1_map
-  g_reloadHint = dc == va(0x14062d000) && menuName && !strcmp(menuName, "reload");
+  g_reloadHint = (g_local || p1_on_pad()) && dc == va(0x14062d000) && menuName && !strcmp(menuName, "reload");
   g_hudPart = !g_split || dc != va(0x14062d000) || !menuName ? 0 : !strcmp(menuName, "minimap") ? 1
               : !strcmp(menuName, "waves") || !strcmp(menuName, "enemies") ? 2 : 0;
   const char r = g_origMenuPaint(dc, menu);
@@ -4851,7 +4851,7 @@ const char* hook_pickup_text(const char* key) {  // calls of 0x14029f120 in play
 const char* __fastcall hook_hint_text(int lc) {  // calls of 0x140052030: player 1's prompt
   const char* s = reinterpret_cast<const char*(__fastcall*)(int)>(va(0x140052030))(lc);
   static char out[1100];
-  if (!s || !shop_prompt(0x14052a084)) return s;
+  if (!s || !g_local || !shop_prompt(0x14052a084)) return s;  // shops open with a press in split screen only, see hook_use
   snprintf(out, sizeof out, "%s", s);
   hold_to_press(out, sizeof out);
   return out;
@@ -7030,8 +7030,8 @@ UserCmd* __fastcall hook_create_cmd(UserCmd* out, int lc) {  // 0x14007d595
       !(at<uint32_t>(0x14052a084 + 0x10) & 2) && !(at<uint32_t>(0x14052a084 + 0x14) & 4)) {  // in a drone or missile B only cancels
     readying = true;
     readyStance = lastStance;
-    if (g_local) g_p1Ready = true;  // split-screen: shop_send_replies answers it on the server frame
-    else if (at<uint8_t>(0x1406446ac) != 0) reinterpret_cast<void(__fastcall*)(int, const char*)>(va(0x14012b2a0))(0, "n 80");  // online co-op: answer the wait here, nothing else sends it; single player's B press skips through p1_pad_frame
+    if (g_local) g_p1Ready = true;  // split screen: shop_send_replies answers it on the server frame
+    else game_command(80, 0x17);    // alone or online: "skip", as F5 or Back do; the game itself tells the host, also from a guest
     logf("p1 ready up");
   }
   if (readying) now = readyStance;
@@ -7077,7 +7077,7 @@ void __fastcall hook_use(uintptr_t ent) {  // 0x14011ffeb
   auto use = reinterpret_cast<void(__fastcall*)(uintptr_t)>(va(0x140175c90));
   const uintptr_t dvar = at<uintptr_t>(0x14114a9d0), gc = at<uintptr_t>(0x141140c30);
   const int player = ent == va(0x140f57cf0) ? 0 : ent == va(0x140f57cf0) + 0x2a0 ? 1 : -1;
-  if ((!g_local && at<uint8_t>(0x1406446ac) == 0) || player < 0 || !dvar || !gc) return use(ent);
+  if (!g_local || player < 0 || !dvar || !gc) return use(ent);
   int& hold = *reinterpret_cast<int*>(dvar + 0x10);
   const int was = hold;
   if (shop_prompt(gc + player * 0xb0d8)) hold = 0;

@@ -28,11 +28,11 @@ For whoever works on this, person or AI. The aim: find faults before a player do
 - [ ] A dying soldier's last grenade beside player 2; answers and names of places called out near player 2 alone
 - [ ] A long mission with much radio to its end (only the first minute of four was watched after the change)
 - [ ] Online co-op (a friend, one screen each): the controller prompts (ready up with B, Hold to pick a gun up, reload with
-      the player's own button, left stick to drive) and the B ready-up itself, as host and as guest; whether the guest's
-      own game answers the ready-up command sent from its own process
+      the player's own button, left stick to drive) and the B ready-up itself, as host and as guest; as a guest, whether
+      "Hold" to pick a gun up fits the host's game, and that the shops still say Hold
 - [ ] Single player with a controller: the same prompts (Hold to pick a gun up, reload names the player's button, left stick
-       to drive, ready up with B in Survival) and B answering the ready-up prompt; and with keyboard and mouse, that nothing
-       changed
+       to drive, ready up with B in Survival) and B answering the ready-up prompt without crouching; shops say Hold and open
+       when held; and with keyboard and mouse, that nothing changed
 - [ ] The Delta camp: the white square on the door in both halves; compare it with the plain game
 - [ ] The corner with real items in every direction of the D-pad; controllers swapped; how strong rumble feels to two people
 - [ ] Missions never played through for two: see the list in the changelog of the first version
