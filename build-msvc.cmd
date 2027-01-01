@@ -8,9 +8,9 @@ setlocal
 if /i "%~1"=="setup" if "%~2"=="" echo usage: build-msvc.cmd setup VERSION& exit /b 1
 set "ROOT=%~dp0"
 set "VSROOT="
-for %%e in (Community Professional Enterprise BuildTools) do if not defined VSROOT if exist "%ProgramFiles%\Microsoft Visual Studio\2022\%%e\VC\Auxiliary\Build\vcvars64.bat" set "VSROOT=%ProgramFiles%\Microsoft Visual Studio\2022\%%e"
-if not defined VSROOT if exist "%ProgramFiles(x86)%\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" set "VSROOT=%ProgramFiles(x86)%\Microsoft Visual Studio\2022\BuildTools"
-if not defined VSROOT echo Visual Studio 2022 with C++ was not found.& exit /b 1
+for %%v in (2026 2022 18) do for %%e in (Community Professional Enterprise BuildTools) do if not defined VSROOT if exist "%ProgramFiles%\Microsoft Visual Studio\%%v\%%e\VC\Auxiliary\Build\vcvars64.bat" set "VSROOT=%ProgramFiles%\Microsoft Visual Studio\%%v\%%e"
+if not defined VSROOT for %%v in (2026 2022 18) do if not defined VSROOT if exist "%ProgramFiles(x86)%\Microsoft Visual Studio\%%v\BuildTools\VC\Auxiliary\Build\vcvars64.bat" set "VSROOT=%ProgramFiles(x86)%\Microsoft Visual Studio\%%v\BuildTools"
+if not defined VSROOT echo Visual Studio 2022 or 2026 with C++ was not found.& exit /b 1
 call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" >nul 2>nul
 
 set "OUT=%ROOT%build"
