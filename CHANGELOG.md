@@ -1,6 +1,6 @@
 # Changes
 
-## Not released yet
+## v0.7.3 (2027-01-01)
 
 The scripts that all missions and Survival share were read for places that ask for player 1 only. Found and fixed, tried with simulated players, the two far apart:
 
