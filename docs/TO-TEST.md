@@ -30,9 +30,10 @@ For whoever works on this, person or AI. The aim: find faults before a player do
 - [ ] Online co-op (a friend, one screen each): the controller prompts (ready up with B, Hold to pick a gun up, reload with
       the player's own button, left stick to drive) and the B ready-up itself, as host and as guest; as a guest, whether
       "Hold" to pick a gun up fits the host's game, and that the shops still say Hold
-- [ ] Single player with a controller: the same prompts (Hold to pick a gun up, reload names the player's button, left stick
-       to drive, ready up with B in Survival) and B answering the ready-up prompt without crouching; shops say Hold and open
-       when held; and with keyboard and mouse, that nothing changed
+- [x] Single player Survival with a controller: B readies up without crouching, shops say Hold and open when held, reload
+      shows the controller's button; with the keyboard the reload prompt is unchanged
+- [ ] Single player Survival: a gun on the ground still says Press, not Hold
+- [ ] Single player: left stick to drive, and the prompts in the campaign
 - [ ] The Delta camp: the white square on the door in both halves; compare it with the plain game
 - [ ] The corner with real items in every direction of the D-pad; controllers swapped; how strong rumble feels to two people
 - [ ] Missions never played through for two: see the list in the changelog of the first version
