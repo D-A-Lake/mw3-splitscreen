@@ -17,6 +17,14 @@ Fixed the same way, checked against the game's scripts but not seen in play:
 
 Left as they are: the bodies of the distant soldiers in Survival who are only scenery vanish when player 1 does not see them, and a grenade aimed at a comrade may be aimed at player 1 instead.
 
+The controller prompts that were drawn in split screen only now also appear when playing alone and in online co-op: Survival's ready-up prompt shows B / Circle,
+picking a gun up from the ground says Hold, reload names the player's own button, and driving and boats ask for the left stick. Alone or online, B at the
+ready-up prompt runs the game's own "skip", as F5 or Back do. The shops' "Press" and the press to open them stay split screen only. Keyboard players see no change.
+Tried in play, single player Survival with a Switch-style controller: B starts the next wave without crouching, shops say Hold and open when held, reload
+shows the controller's button, and with the keyboard the reload prompt is unchanged. Still wrong there: picking a gun up from the ground says Press, not Hold.
+Not tried: driving and boats, the campaign, online co-op as host and as guest. Online, how long a button must be held is up to the host's game, so a guest's
+"Hold" may not match. The build script now finds Visual Studio 2026 as well as 2022.
+
 ## v0.7.2 (2026-12-27)
 
 - Fixed: in the Paris mission with the gas it did not whirl around player 2 while player 1 was more than 3041 units away. Tried in the mission with simulated players,

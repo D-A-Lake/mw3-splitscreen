@@ -4712,7 +4712,7 @@ char __fastcall hook_menu_paint(uintptr_t dc, uintptr_t menu) {
   }
   const char* menuName = *reinterpret_cast<const char* const*>(menu + 8);
   if (g_split && classic() && !g_half && dc == va(0x14062d000) && menuName && !strcmp(menuName, "minimap")) return 0;  // outside the picture: later, see draw_p1_map
-  g_reloadHint = g_local && dc == va(0x14062d000) && menuName && !strcmp(menuName, "reload");
+  g_reloadHint = (g_local || p1_on_pad()) && dc == va(0x14062d000) && menuName && !strcmp(menuName, "reload");
   g_hudPart = !g_split || dc != va(0x14062d000) || !menuName ? 0 : !strcmp(menuName, "minimap") ? 1
               : !strcmp(menuName, "waves") || !strcmp(menuName, "enemies") ? 2 : 0;
   const char r = g_origMenuPaint(dc, menu);
@@ -4843,7 +4843,7 @@ void hold_to_press(char* s, size_t n) {  // "Hold X to use ..." -> "Press X to u
 // else tells any more that it was about a gun (reload_hint then let it say "Press" again).
 const char* hook_pickup_text(const char* key) {  // calls of 0x14029f120 in player 1's prompt
   const char* s = reinterpret_cast<const char* (*)(const char*)>(va(0x14029f120))(key);
-  if (!s || !g_local || !p1_on_pad() || (strcmp(key, "PLATFORM_PICKUPNEWWEAPON") && strcmp(key, "PLATFORM_SWAPWEAPONS")) || _strnicmp(s, "press ", 6)) return s;
+  if (!s || !p1_on_pad() || (strcmp(key, "PLATFORM_PICKUPNEWWEAPON") && strcmp(key, "PLATFORM_SWAPWEAPONS")) || _strnicmp(s, "press ", 6)) return s;
   static char out[512];
   snprintf(out, sizeof out, "%s %s", s[1] == 'R' ? "HOLD" : "Hold", s + 6);
   return out;
@@ -4851,7 +4851,7 @@ const char* hook_pickup_text(const char* key) {  // calls of 0x14029f120 in play
 const char* __fastcall hook_hint_text(int lc) {  // calls of 0x140052030: player 1's prompt
   const char* s = reinterpret_cast<const char*(__fastcall*)(int)>(va(0x140052030))(lc);
   static char out[1100];
-  if (!s || !g_local || !shop_prompt(0x14052a084)) return s;
+  if (!s || !g_local || !shop_prompt(0x14052a084)) return s;  // shops open with a press in split screen only, see hook_use
   snprintf(out, sizeof out, "%s", s);
   hold_to_press(out, sizeof out);
   return out;
@@ -5148,7 +5148,7 @@ float button_room(char id, void* font) { return glyph_box(id, font).room; }
 // "Reload" becomes "Press X to reload" with the player's button, as on consoles.
 const char* reload_hint(const char* s) {
   // player 1 has to hold the button to take a gun from the ground (a controller also reloads with it)
-  if (s && g_local && !g_p2Text && !strncmp(s, "Press \x01", 7) && GetCurrentThreadId() == g_mainThread && p1_on_pad() &&
+  if (s && !g_p2Text && !strncmp(s, "Press \x01", 7) && GetCurrentThreadId() == g_mainThread && p1_on_pad() &&
       at<int>(0x14052a084 + 0x1b4) == 5 && at<int>(0x14052a084 + 0x1b8) < 0) {
     const int ent = at<int>(0x14052a084 + 0x1bc);
     if (ent < 0 || ent >= 0x7fe || at<uint8_t>(0x14054ea00 + uintptr_t(ent) * 0x1a8 + 0xdc) == 3) return s;
@@ -5290,11 +5290,11 @@ int __fastcall hook_key_name(int lc, const char* binding, char* out, int size) {
   if (GetCurrentThreadId() != g_mainThread || !binding) return r;
   // driving and boats: the left stick
   const bool move = !strncmp(binding, "+forward", 8) || !strncmp(binding, "+back", 5) || !strncmp(binding, "+move", 5);
-  if (g_local && move && strncmp(binding, "+movedown", 9) && (g_p2Text || p1_on_pad())) {
+  if (move && strncmp(binding, "+movedown", 9) && (g_p2Text || p1_on_pad())) {
     snprintf(out, size_t(size), "%s", action_mark(g_p2Text, "LEFT STICK"));
     return r;
   }
-  if (g_local && (!strcmp(out, "F5") || !strcmp(binding, "skip"))) {  // Survival's "ready up": B / Circle
+  if (!strcmp(out, "F5") || !strcmp(binding, "skip")) {  // Survival's "ready up": B / Circle
     g_readyShown[g_p2Text] = GetTickCount();
     if (g_p2Text) snprintf(out, size_t(size), "%s", action_mark(1, "B"));
     else if (p1_on_pad()) snprintf(out, size_t(size), "%s", action_mark(0, "B"));
@@ -7026,11 +7026,12 @@ UserCmd* __fastcall hook_create_cmd(UserCmd* out, int lc) {  // 0x14007d595
   static bool stanceWas = false, readying = false;
   static int readyStance = 0, lastStance = 0;
   const bool stanceKey = at<uint8_t>(0x1406e26f8) != 0;
-  if (stanceKey && !stanceWas && !menu && stance < 0 && g_local && ready_shown(0) && p1_on_pad() &&
+  if (stanceKey && !stanceWas && !menu && stance < 0 && ready_shown(0) && p1_on_pad() &&
       !(at<uint32_t>(0x14052a084 + 0x10) & 2) && !(at<uint32_t>(0x14052a084 + 0x14) & 4)) {  // in a drone or missile B only cancels
     readying = true;
     readyStance = lastStance;
-    g_p1Ready = true;
+    if (g_local) g_p1Ready = true;  // split screen: shop_send_replies answers it on the server frame
+    else game_command(80, 0x17);    // alone or online: "skip", as F5 or Back do; the game itself tells the host, also from a guest
     logf("p1 ready up");
   }
   if (readying) now = readyStance;
